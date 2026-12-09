@@ -140,3 +140,26 @@ export function describeOzonError(body: unknown): string {
   visit(body, 0);
   return parts.join(" ; ").slice(0, 300);
 }
+
+/** The delivery note reference from add-delivery-note ({"ref": "BL240115001"}, any key case, shallow). */
+export function readDeliveryNoteRef(body: unknown): string | null {
+  if (!body || typeof body !== "object") return null;
+  const candidates = [body, ...Object.values(body as Record<string, unknown>)].filter((v): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v));
+  for (const c of candidates) {
+    for (const [key, value] of Object.entries(c)) {
+      if (key.toLowerCase() === "ref" && typeof value === "string" && /^[A-Za-z0-9_-]{3,40}$/.test(value.trim())) return value.trim();
+    }
+  }
+  return null;
+}
+
+/** PDF links Ozon gives for a saved delivery note (opened in the merchant's own browser). */
+export function ozonDeliveryNoteLinks(ref: string) {
+  const q = encodeURIComponent(ref);
+  const base = "https://client.ozoneexpress.ma";
+  return {
+    note: `${base}/pdf-delivery-note?dn-ref=${q}`,
+    labelsA4: `${base}/pdf-delivery-note-tickets?dn-ref=${q}`,
+    labels10x10: `${base}/pdf-delivery-note-tickets-4-4?dn-ref=${q}`
+  };
+}

@@ -69,3 +69,14 @@ describe("Ozon settings and base URL", () => {
     expect(ozonBaseUrl("https://evil.example")).toBe("https://api.ozonexpress.ma");
   });
 });
+
+describe("Ozon delivery note", () => {
+  it("reads the reference and builds the PDF links", async () => {
+    const { readDeliveryNoteRef, ozonDeliveryNoteLinks } = await import("@/lib/shipping/ozon-core");
+    expect(readDeliveryNoteRef({ ref: "BL240115001" })).toBe("BL240115001");
+    expect(readDeliveryNoteRef({ "ADD-DELIVERY-NOTE": { REF: "B" } })).toBeNull();
+    expect(readDeliveryNoteRef({ "ADD-DELIVERY-NOTE": { REF: "BL240115001" } })).toBe("BL240115001");
+    expect(readDeliveryNoteRef({ ref: "bad ref!" })).toBeNull();
+    expect(ozonDeliveryNoteLinks("BL240115001").labels10x10).toBe("https://client.ozoneexpress.ma/pdf-delivery-note-tickets-4-4?dn-ref=BL240115001");
+  });
+});

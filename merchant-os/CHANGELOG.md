@@ -6,10 +6,11 @@
 - Ozon Express next to Sendit, so the merchant can drop parcels at a nearby agency. Settings → Ozon Express takes the customer number and API key. They are stored server side only, like the Sendit keys (migration `20261209000100_ozon_carrier`: `set_ozon_credentials`; the 8-character minimum moves from `provider_secrets` into each carrier's function, because Ozon customer numbers are shorter).
 - The order page offers "Ship with Ozon Express" and "Ship with Sendit" when both are on. The Ozon city comes from Ozon's public city list, with its fee, and is remembered for that city. The parcel is created with `parcel-stock = 0`: the merchant keeps the goods and hands the parcel over.
 - Automatic sending on confirmation works with either carrier, one at a time. Turning it on for one turns it off for the other. Ozon picks a city only when it is certain: the one remembered, an exact name, or "<city> Ville". Cities split into areas, such as Casablanca, wait for a manual choice.
+- Delivery follow-up → To hand over: "Delivery note" creates one Ozon delivery note (bon de livraison) for every Ozon parcel still with the merchant, then links to the note PDF and the 10×10 and A4 labels.
 - Ozon parcels: "Change status" records what Ozon reports (dropped off, failed attempt, delivered, returned), under the same rules as carrier updates. Cancelling before pickup cancels the parcel here and reminds the merchant to cancel it in Ozon's seller space too.
 
 ### Not yet
-- Automatic Ozon status updates (the tracking response and status list are not known yet), Ozon labels and delivery notes, and Ozon invoices in Finance.
+- Automatic Ozon status updates (the tracking response and status list are not known yet) and Ozon invoices in Finance.
 
 ## 1.23.1 — Review fixes (2026-11-22)
 

@@ -73,6 +73,7 @@ Chosen by the owner on 2026-11-17 (account with API access). Sources: the Sendit
 - `GET /cities` (public): every city with `DELIVERED-PRICE`, `RETURNED-PRICE`, `REFUSED-PRICE`. Cached in memory for 6 hours. The chosen Ozon city id is remembered per city in `carrier_city_districts`.
 - `POST add-parcel` (form-data): `parcel-receiver`, `parcel-phone`, `parcel-city`, `parcel-address`, `parcel-price` (MAD), `parcel-stock` (0 = merchant hands it over). The answer carries `TRACKING-NUMBER` and the fees. Other documented fields (note, declared value, open, fragile) are not sent until their exact names are confirmed.
 - `POST parcel-info` (`tracking-number`): same answer as add-parcel, no status. `POST tracking` (`tracking-number`, or a JSON list for bulk): answer not documented yet. Until it is, statuses are recorded by hand.
+- Delivery note: `add-delivery-note` returns `ref`; `add-parcel-to-delivery-note` (`Ref`, `Codes[i]`); `save-delivery-note` (`Ref`). PDFs: `client.ozoneexpress.ma/pdf-delivery-note?dn-ref=`, `…-tickets?` (A4), `…-tickets-4-4?` (10×10).
 - No delete endpoint is known: a parcel cancelled here must also be cancelled in Ozon's seller space.
 
 ## Exports, printing and Google Sheets (requested 2026-11-16)

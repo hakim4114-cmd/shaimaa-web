@@ -3,6 +3,7 @@ import { ExportMenu } from "@/components/export/export-menu";
 import { buttonVariants } from "@/components/ui/button";
 import Link from "next/link";
 import { PickupActions } from "@/components/shipping/pickup-actions";
+import { OzonDeliveryNote } from "@/components/shipping/ozon-delivery-note";
 import { shipmentTone } from "@/components/shipping/shipment-panel";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
@@ -29,6 +30,7 @@ export default async function ShippingPage({ searchParams }: { searchParams: Pro
   const { supabase, organizationId, can } = await requireOrganization();
   const [rows, counts] = await Promise.all([listShipments(supabase, organizationId, view, can.seeContacts), countShipments(supabase, organizationId)]);
   const pendingCodes = view === "to_pickup" ? rows.filter((r) => r.isSendit && r.trackingNumber).map((r) => r.trackingNumber as string) : [];
+  const pendingOzon = view === "to_pickup" ? rows.filter((r) => r.carrier === "ozon" && r.trackingNumber).length : 0;
 
   return (
     <div className="flex flex-col gap-6">
@@ -70,6 +72,7 @@ export default async function ShippingPage({ searchParams }: { searchParams: Pro
       </nav>
 
       {view === "to_pickup" && can.prepareOrders && pendingCodes.length > 0 ? <PickupActions codes={pendingCodes} /> : null}
+      {view === "to_pickup" && can.prepareOrders && pendingOzon > 0 ? <OzonDeliveryNote count={pendingOzon} /> : null}
 
       <Card className="overflow-hidden">
         {rows.length === 0 ? (

@@ -23,8 +23,8 @@ import type { Json } from "@/lib/supabase/database.types";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { loadSenditKeys } from "@/lib/shipping/sendit-keys";
 import { shipOrder, shipOrderWithOzon } from "@/lib/shipping/ship-order";
-import { OzonError, ozonCities } from "@/lib/shipping/ozon";
-import { ozonApiKey, ozonCustomerId, searchOzonCities as filterOzonCities, type OzonCity } from "@/lib/shipping/ozon-core";
+import { OzonError, createOzonDeliveryNote, ozonCities } from "@/lib/shipping/ozon";
+import { ozonApiKey, ozonCustomerId, ozonDeliveryNoteLinks, searchOzonCities as filterOzonCities, type OzonCity } from "@/lib/shipping/ozon-core";
 import { loadOzonKeys } from "@/lib/shipping/ozon-keys";
 
 export type ShippingResult<T = undefined> = { ok?: true; data?: T; error?: AppErrorCode; detail?: string };
@@ -217,6 +217,35 @@ export async function shipWithOzon(input: z.infer<typeof ozonShipInput>): Promis
   if (outcome.error || !outcome.code) return { error: outcome.error ?? "UNKNOWN", detail: outcome.detail };
   revalidateShipping(order.id);
   return { ok: true, data: { code: outcome.code } };
+}
+
+/**
+ * One delivery note (bon de livraison) for every Ozon parcel still waiting to
+ * be handed over, with the PDF links for the note and the labels.
+ */
+export async function ozonDeliveryNote(): Promise<ShippingResult<{ ref: string; count: number; links: ReturnType<typeof ozonDeliveryNoteLinks> }>> {
+  const { supabase, organizationId, can } = await requireOrganization();
+  if (!can.prepareOrders) return { error: "FORBIDDEN" };
+  const provider = await getOzonProvider(supabase, organizationId);
+  if (!provider) return { error: "OZON_NOT_ENABLED" };
+  const { data: rows } = await supabase
+    .from("shipments")
+    .select("tracking_number")
+    .eq("organization_id", organizationId)
+    .eq("provider_id", provider.id)
+    .eq("status", "pending")
+    .not("tracking_number", "is", null)
+    .limit(200);
+  const codes = (rows ?? []).map((r) => r.tracking_number).filter((c): c is string => !!c);
+  if (!codes.length) return { error: "NOTHING_TO_PICK_UP" };
+  const keys = await loadOzonKeys(organizationId);
+  if (!keys) return { error: "OZON_NOT_CONFIGURED" };
+  try {
+    const ref = await createOzonDeliveryNote(keys, codes);
+    return { ok: true, data: { ref, count: codes.length, links: ozonDeliveryNoteLinks(ref) } };
+  } catch (error) {
+    return fromError(error);
+  }
 }
 
 const manualStatuses = ["picked_up", "failed_attempt", "delivered", "returned_to_sender"] as const;
