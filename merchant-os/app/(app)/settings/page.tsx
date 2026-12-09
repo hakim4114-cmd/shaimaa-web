@@ -1,12 +1,13 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { SenditSettingsForm } from "@/components/shipping/sendit-settings-form";
+import { OzonSettingsForm } from "@/components/shipping/ozon-settings-form";
 import { Bot, MapPinned, Store, Truck } from "lucide-react";
 import { CollapsibleCard } from "@/components/ui/collapsible-card";
 import { interpolate } from "@/lib/i18n/dictionaries";
 import { PageHeader } from "@/components/ui/page-header";
 import { requireOrganization } from "@/lib/data/context";
-import { getSenditProvider } from "@/lib/data/shipping";
+import { getOzonProvider, getSenditProvider } from "@/lib/data/shipping";
 import { defaultShippingFees, listCities } from "@/lib/data/orders";
 import { ShippingRatesForm } from "@/components/shipping/shipping-rates-form";
 import { DeliveryPricingForm } from "@/components/shipping/delivery-pricing-form";
@@ -26,13 +27,14 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const ts = t.shipping;
   const { supabase, organizationId, can } = await requireOrganization();
   if (!can.overrideBlocklist) redirect("/");
-  const [provider, cities, fees, tokens, stores, org] = await Promise.all([
+  const [provider, cities, fees, tokens, stores, org, ozon] = await Promise.all([
     getSenditProvider(supabase, organizationId),
     listCities(supabase),
     defaultShippingFees(supabase, organizationId),
     supabase.from("assistant_tokens").select("id, name, created_at, last_used_at").eq("organization_id", organizationId).order("created_at", { ascending: false }),
     supabase.from("stores").select("id, name, platform, is_active, last_order_at").eq("organization_id", organizationId).order("created_at"),
-    supabase.from("organizations").select("delivery_included").eq("id", organizationId).maybeSingle()
+    supabase.from("organizations").select("delivery_included").eq("id", organizationId).maybeSingle(),
+    getOzonProvider(supabase, organizationId)
   ]);
 
   const h = await headers();
@@ -88,6 +90,20 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             autoShip: s?.autoShip ?? false
           }}
         />
+      </CollapsibleCard>
+      <CollapsibleCard
+        id="ozon"
+        icon={Truck}
+        title="Ozon Express"
+        status={ozon?.credentialsSet ? (ozon.settings.autoShip ? tset.senditAuto : tset.senditReady) : tset.senditTodo}
+        tone={ozon?.credentialsSet ? "ok" : "todo"}
+        defaultOpen={open === "ozon"}
+      >
+        <p className="mb-4 text-sm text-muted-foreground">{ts.ozonDescription}</p>
+        <OzonSettingsForm
+          keysConfigured={ozon?.credentialsSet ?? false}
+          webhookUrl={ozon?.settings.webhookToken ? `${origin}/api/webhooks/ozon/${ozon.id}/${ozon.settings.webhookToken}` : null}
+          initial={{ active: ozon?.isActive ?? true, autoShip: ozon?.settings.autoShip ?? false }} />
       </CollapsibleCard>
       <CollapsibleCard
         id="rates"

@@ -1,4 +1,5 @@
 import "server-only";
+import { readOzonSettings, type OzonSettings } from "@/lib/shipping/ozon-core";
 import { readSenditSettings, type SenditSettings } from "@/lib/shipping/sendit-core";
 import type { Database } from "@/lib/supabase/database.types";
 import type { requireOrganization } from "./context";
@@ -18,6 +19,20 @@ export async function getSenditProvider(supabase: Client, organizationId: string
   return data ? { id: data.id, isActive: data.is_active, credentialsSet: data.credentials_set, settings: readSenditSettings(data.settings) } : null;
 }
 
+export type OzonProvider = { id: string; isActive: boolean; credentialsSet: boolean; settings: OzonSettings };
+
+export async function getOzonProvider(supabase: Client, organizationId: string): Promise<OzonProvider | null> {
+  const { data } = await supabase
+    .from("shipping_providers")
+    .select("id, is_active, credentials_set, settings")
+    .eq("organization_id", organizationId)
+    .eq("adapter_key", "ozon")
+    .maybeSingle();
+  return data ? { id: data.id, isActive: data.is_active, credentialsSet: data.credentials_set, settings: readOzonSettings(data.settings) } : null;
+}
+
+export type Carrier = "sendit" | "ozon" | "other";
+
 export type ShipmentRow = {
   id: string;
   orderId: string;
@@ -35,6 +50,7 @@ export type ShipmentRow = {
   shippingCostCents: number;
   codAmountCents: number;
   isSendit: boolean;
+  carrier: Carrier;
   createdAt: string;
   carrierUpdatedAt: string | null;
 };
@@ -80,6 +96,7 @@ function toRow(raw: RawShipment): ShipmentRow {
     shippingCostCents: raw.shipping_cost_cents,
     codAmountCents: raw.cod_amount_cents,
     isSendit: raw.provider?.adapter_key === "sendit",
+    carrier: raw.provider?.adapter_key === "sendit" ? "sendit" : raw.provider?.adapter_key === "ozon" ? "ozon" : "other",
     createdAt: raw.created_at,
     carrierUpdatedAt: raw.carrier_updated_at
   };

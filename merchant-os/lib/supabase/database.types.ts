@@ -2889,6 +2889,14 @@ export type Database = {
         Args: { p_organization_id: string; p_payload: Json }
         Returns: string
       }
+      set_ozon_credentials: {
+        Args: {
+          p_api_key: string
+          p_customer_id: string
+          p_organization_id: string
+        }
+        Returns: string
+      }
       set_sendit_credentials: {
         Args: {
           p_organization_id: string

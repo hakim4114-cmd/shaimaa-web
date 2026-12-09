@@ -1,11 +1,12 @@
 "use server";
 
+import { randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireOrganization } from "@/lib/data/context";
 import { mapDatabaseError, type AppErrorCode } from "@/lib/data/errors";
 import { getOrder, listCities } from "@/lib/data/orders";
-import { getSenditProvider } from "@/lib/data/shipping";
+import { getOzonProvider, getSenditProvider } from "@/lib/data/shipping";
 import { normalizeMoroccanPhone } from "@/lib/phone";
 import {
   SenditError,
@@ -22,12 +23,15 @@ import { matchCityId, senditCityFees, mapSenditStatus, toSenditPhone, type Shipm
 import type { Json } from "@/lib/supabase/database.types";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { loadSenditKeys } from "@/lib/shipping/sendit-keys";
-import { shipOrder } from "@/lib/shipping/ship-order";
+import { shipOrder, shipOrderWithOzon } from "@/lib/shipping/ship-order";
+import { OzonError, createOzonDeliveryNote, ozonCities } from "@/lib/shipping/ozon";
+import { ozonApiKey, ozonCustomerId, ozonDeliveryNoteLinks, searchOzonCities as filterOzonCities, type OzonCity } from "@/lib/shipping/ozon-core";
+import { loadOzonKeys } from "@/lib/shipping/ozon-keys";
 
 export type ShippingResult<T = undefined> = { ok?: true; data?: T; error?: AppErrorCode; detail?: string };
 
 function fromError(error: unknown): ShippingResult<never> {
-  if (error instanceof SenditError) return { error: error.code, detail: error.detail };
+  if (error instanceof SenditError || error instanceof OzonError) return { error: error.code, detail: error.detail };
   return { error: "UNKNOWN" };
 }
 
@@ -116,7 +120,201 @@ export async function saveSenditSettings(input: z.infer<typeof settingsInput>): 
         .from("shipping_providers")
         .insert({ organization_id: organizationId, name: "Sendit", kind: "api", adapter_key: "sendit", settings, is_active: value.active });
   if (error) return { error: mapDatabaseError(error) };
+  if (value.autoShip) await turnOffAutoShip(supabase, organizationId, "ozon");
   revalidatePath("/settings");
+  return { ok: true };
+}
+
+type Supabase = Awaited<ReturnType<typeof requireOrganization>>["supabase"];
+
+/** Only one carrier sends automatically: turning it on for one turns it off for the other. */
+async function turnOffAutoShip(supabase: Supabase, organizationId: string, adapter: "sendit" | "ozon") {
+  const { data } = await supabase.from("shipping_providers").select("id, settings").eq("organization_id", organizationId).eq("adapter_key", adapter).maybeSingle();
+  const settings = data?.settings && typeof data.settings === "object" && !Array.isArray(data.settings) ? (data.settings as Record<string, Json>) : null;
+  if (!data || !settings || settings.auto_ship !== true) return;
+  await supabase.from("shipping_providers").update({ settings: { ...settings, auto_ship: false } }).eq("id", data.id);
+}
+
+// ---------------------------------------------------------------------------
+// Ozon Express settings
+// ---------------------------------------------------------------------------
+
+const ozonKeysInput = z.object({ customerId: z.string().trim().regex(ozonCustomerId), apiKey: z.string().trim().regex(ozonApiKey) });
+
+/**
+ * Saves this organization's Ozon Express customer number and API key (server
+ * side only). Ozon has no harmless call to check them, so the first parcel
+ * is the check: a wrong key shows up there as "Ozon refused the account".
+ */
+export async function saveOzonKeys(input: z.infer<typeof ozonKeysInput>): Promise<ShippingResult> {
+  const parsed = ozonKeysInput.safeParse(input);
+  if (!parsed.success) return { error: "KEYS_INCOMPLETE" };
+  const { supabase, organizationId, can } = await requireOrganization();
+  if (!can.overrideBlocklist) return { error: "FORBIDDEN" };
+  const { error } = await supabase.rpc("set_ozon_credentials", {
+    p_organization_id: organizationId,
+    p_customer_id: parsed.data.customerId,
+    p_api_key: parsed.data.apiKey
+  });
+  if (error) return { error: mapDatabaseError(error) };
+  const provider = await getOzonProvider(supabase, organizationId);
+  if (provider && !provider.settings.webhookToken) {
+    await supabase
+      .from("shipping_providers")
+      .update({ settings: { auto_ship: provider.settings.autoShip, webhook_token: randomBytes(32).toString("base64url") } as unknown as Json })
+      .eq("id", provider.id);
+  }
+  revalidatePath("/settings");
+  return { ok: true };
+}
+
+const ozonSettingsInput = z.object({ active: z.boolean(), autoShip: z.boolean() });
+
+export async function saveOzonSettings(input: z.infer<typeof ozonSettingsInput>): Promise<ShippingResult> {
+  const parsed = ozonSettingsInput.safeParse(input);
+  if (!parsed.success) return { error: "INVALID_INPUT" };
+  const { supabase, organizationId, can } = await requireOrganization();
+  if (!can.overrideBlocklist) return { error: "FORBIDDEN" };
+  const existing = await getOzonProvider(supabase, organizationId);
+  // The webhook URL keeps its secret once made; a new one only when missing.
+  const settings = { auto_ship: parsed.data.autoShip, webhook_token: existing?.settings.webhookToken ?? randomBytes(32).toString("base64url") } as unknown as Json;
+  const { error } = existing
+    ? await supabase.from("shipping_providers").update({ settings, is_active: parsed.data.active }).eq("id", existing.id)
+    : await supabase
+        .from("shipping_providers")
+        .insert({ organization_id: organizationId, name: "Ozon Express", kind: "api", adapter_key: "ozon", settings, is_active: parsed.data.active });
+  if (error) return { error: mapDatabaseError(error) };
+  if (parsed.data.autoShip) await turnOffAutoShip(supabase, organizationId, "sendit");
+  revalidatePath("/settings");
+  return { ok: true };
+}
+
+// ---------------------------------------------------------------------------
+// Ozon Express parcels
+// ---------------------------------------------------------------------------
+
+export async function searchOzonCities(query: string): Promise<ShippingResult<OzonCity[]>> {
+  const q = String(query ?? "").trim();
+  if (q.length < 2) return { ok: true, data: [] };
+  const { can } = await requireOrganization();
+  if (!can.prepareOrders) return { error: "FORBIDDEN" };
+  try {
+    return { ok: true, data: filterOzonCities(await ozonCities(), q) };
+  } catch (error) {
+    return fromError(error);
+  }
+}
+
+const ozonShipInput = z.object({
+  orderId: z.string().uuid(),
+  city: z.object({ id: z.string().regex(/^\d{1,10}$/), name: z.string().max(160), feeCents: z.number().int().min(0) })
+});
+
+export async function shipWithOzon(input: z.infer<typeof ozonShipInput>): Promise<ShippingResult<{ code: string }>> {
+  const parsed = ozonShipInput.safeParse(input);
+  if (!parsed.success) return { error: "INVALID_INPUT" };
+  const ctx = await requireOrganization();
+  const { supabase, organizationId, can } = ctx;
+  if (!can.prepareOrders || !can.seeContacts) return { error: "FORBIDDEN" };
+  const provider = await getOzonProvider(supabase, organizationId);
+  if (!provider || !provider.isActive) return { error: "OZON_NOT_ENABLED" };
+  const keys = await loadOzonKeys(organizationId);
+  if (!keys) return { error: "OZON_NOT_CONFIGURED" };
+  const order = await getOrder(supabase, organizationId, parsed.data.orderId, { withContacts: true, withCalls: false });
+  if (!order || !order.contact) return { error: "NOT_FOUND" };
+  const outcome = await shipOrderWithOzon(ctx, provider, keys, order, parsed.data.city);
+  if (outcome.error || !outcome.code) return { error: outcome.error ?? "UNKNOWN", detail: outcome.detail };
+  revalidateShipping(order.id);
+  return { ok: true, data: { code: outcome.code } };
+}
+
+/**
+ * One delivery note (bon de livraison) for every Ozon parcel still waiting to
+ * be handed over, with the PDF links for the note and the labels.
+ */
+export async function ozonDeliveryNote(): Promise<ShippingResult<{ ref: string; count: number; links: ReturnType<typeof ozonDeliveryNoteLinks> }>> {
+  const { supabase, organizationId, can } = await requireOrganization();
+  if (!can.prepareOrders) return { error: "FORBIDDEN" };
+  const provider = await getOzonProvider(supabase, organizationId);
+  if (!provider) return { error: "OZON_NOT_ENABLED" };
+  const { data: rows } = await supabase
+    .from("shipments")
+    .select("tracking_number")
+    .eq("organization_id", organizationId)
+    .eq("provider_id", provider.id)
+    .eq("status", "pending")
+    .not("tracking_number", "is", null)
+    .limit(200);
+  const codes = (rows ?? []).map((r) => r.tracking_number).filter((c): c is string => !!c);
+  if (!codes.length) return { error: "NOTHING_TO_PICK_UP" };
+  const keys = await loadOzonKeys(organizationId);
+  if (!keys) return { error: "OZON_NOT_CONFIGURED" };
+  try {
+    const ref = await createOzonDeliveryNote(keys, codes);
+    return { ok: true, data: { ref, count: codes.length, links: ozonDeliveryNoteLinks(ref) } };
+  } catch (error) {
+    return fromError(error);
+  }
+}
+
+const manualStatuses = ["picked_up", "failed_attempt", "delivered", "returned_to_sender"] as const;
+
+/**
+ * Ozon's automatic status updates are not connected yet: the merchant records
+ * what Ozon reports (picked up, delivered, returned). Same rules as a carrier
+ * update: delivered closes the order, returned marks it refused.
+ */
+export async function setOzonShipmentStatus(shipmentId: string, status: (typeof manualStatuses)[number]): Promise<ShippingResult> {
+  if (!z.string().uuid().safeParse(shipmentId).success || !manualStatuses.includes(status)) return { error: "INVALID_INPUT" };
+  const { supabase, organizationId, can } = await requireOrganization();
+  if (!can.prepareOrders) return { error: "FORBIDDEN" };
+  const { data: shipment } = await supabase
+    .from("shipments")
+    .select("id, order_id, provider:shipping_providers(adapter_key)")
+    .eq("organization_id", organizationId)
+    .eq("id", shipmentId)
+    .maybeSingle()
+    .overrideTypes<{ id: string; order_id: string; provider: { adapter_key: string | null } | null }, { merge: false }>();
+  if (!shipment || shipment.provider?.adapter_key !== "ozon") return { error: "NOT_FOUND" };
+  const { error } = await supabase.rpc("update_shipment_status", { p_shipment_id: shipment.id, p_status: status, p_note: "Ozon Express (manual)" });
+  if (error) return { error: mapDatabaseError(error) };
+  revalidateShipping(shipment.order_id);
+  return { ok: true };
+}
+
+/**
+ * Cancels an Ozon parcel here before pickup. The app cannot delete it at Ozon
+ * yet: the merchant cancels it in Ozon's seller space too (the screen says so).
+ */
+export async function cancelOzonParcel(shipmentId: string, options: { cancelOrder?: boolean; reason?: string } = {}): Promise<ShippingResult> {
+  if (!z.string().uuid().safeParse(shipmentId).success) return { error: "NOT_FOUND" };
+  const reason = String(options.reason ?? "").trim().slice(0, 1000);
+  if (options.cancelOrder && !reason) return { error: "NOTE_REQUIRED" };
+  const { supabase, organizationId, can } = await requireOrganization();
+  if (!can.prepareOrders) return { error: "FORBIDDEN" };
+  const { data: shipment } = await supabase
+    .from("shipments")
+    .select("id, order_id, status, provider:shipping_providers(adapter_key)")
+    .eq("organization_id", organizationId)
+    .eq("id", shipmentId)
+    .maybeSingle()
+    .overrideTypes<{ id: string; order_id: string; status: string; provider: { adapter_key: string | null } | null }, { merge: false }>();
+  if (!shipment || shipment.provider?.adapter_key !== "ozon") return { error: "NOT_FOUND" };
+  if (shipment.status !== "pending") return { error: "SHIPMENT_CLOSED" };
+  const { error } = await supabase.rpc("update_shipment_status", { p_shipment_id: shipment.id, p_status: "cancelled", p_note: "Cancelled before pickup (Ozon Express)" });
+  if (error) return { error: mapDatabaseError(error) };
+  if (options.cancelOrder) {
+    if (!can.manageOrders) {
+      revalidateShipping(shipment.order_id);
+      return { error: "FORBIDDEN", detail: "parcel cancelled; the order needs an owner, admin or operator to cancel it" };
+    }
+    const { error: orderError } = await supabase.rpc("transition_order", { p_order_id: shipment.order_id, p_to: "cancelled", p_note: reason });
+    if (orderError) {
+      revalidateShipping(shipment.order_id);
+      return { error: mapDatabaseError(orderError) };
+    }
+  }
+  revalidateShipping(shipment.order_id);
   return { ok: true };
 }
 

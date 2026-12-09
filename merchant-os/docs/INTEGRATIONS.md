@@ -67,6 +67,16 @@ Chosen by the owner on 2026-11-17 (account with API access). Sources: the Sendit
 - **Fallback**: «Update status» on the order calls `GET /deliveries/{code}`.
 - **Not yet**: payout reconciliation from `GET /invoices` (next step); exchanges (`option_exchange`); Sendit-held stock.
 
+### Ozon Express (1.24.0)
+
+- Account: customer number + API key in the path, `https://api.ozonexpress.ma/customers/{id}/{key}/…`. Stored in `provider_secrets` (public_key = customer number, secret_key = key) through `set_ozon_credentials`. Never log the URL.
+- `GET /cities` (public): every city with `DELIVERED-PRICE`, `RETURNED-PRICE`, `REFUSED-PRICE`. Cached in memory for 6 hours. The chosen Ozon city id is remembered per city in `carrier_city_districts`.
+- `POST add-parcel` (form-data): `parcel-receiver`, `parcel-phone`, `parcel-city`, `parcel-address`, `parcel-price` (MAD), `parcel-stock` (0 = merchant hands it over). The answer carries `TRACKING-NUMBER` and the fees. Other documented fields (note, declared value, open, fragile) are not sent until their exact names are confirmed.
+- `POST parcel-info` (`tracking-number`): same answer as add-parcel, no status. `POST tracking` (`tracking-number`, or a JSON list for bulk): answer not documented yet.
+- Webhook (Espace Vendeurs → Notifications): `{"orderId": tracking number, "orderStatus", "situation", "note"}`, unsigned, retried up to 3 times. Our URL is `/api/webhooks/ozon/{providerId}/{token}`; the token (settings.webhook_token, 32 random bytes) is the only proof, compared in constant time. Status mapping: `mapOzonStatus` in lib/shipping/ozon-core.ts (CANCELED, DAMAGED, REMBOURSED, POSTPONED: details only). The same status on another day is a new event (dedupe key includes the day).
+- Delivery note: `add-delivery-note` returns `ref`; `add-parcel-to-delivery-note` (`Ref`, `Codes[i]`); `save-delivery-note` (`Ref`). PDFs: `client.ozoneexpress.ma/pdf-delivery-note?dn-ref=`, `…-tickets?` (A4), `…-tickets-4-4?` (10×10).
+- No delete endpoint is known: a parcel cancelled here must also be cancelled in Ozon's seller space.
+
 ## Exports, printing and Google Sheets (requested 2026-11-16)
 
 Every list and report gets the same three actions; reports are produced in **Arabic, French or English**, chosen per export (independent of the interface language, which also stays trilingual — decision 2026-11-16).
