@@ -1,5 +1,6 @@
 "use server";
 
+import { randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireOrganization } from "@/lib/data/context";
@@ -156,6 +157,13 @@ export async function saveOzonKeys(input: z.infer<typeof ozonKeysInput>): Promis
     p_api_key: parsed.data.apiKey
   });
   if (error) return { error: mapDatabaseError(error) };
+  const provider = await getOzonProvider(supabase, organizationId);
+  if (provider && !provider.settings.webhookToken) {
+    await supabase
+      .from("shipping_providers")
+      .update({ settings: { auto_ship: provider.settings.autoShip, webhook_token: randomBytes(32).toString("base64url") } as unknown as Json })
+      .eq("id", provider.id);
+  }
   revalidatePath("/settings");
   return { ok: true };
 }
@@ -167,8 +175,9 @@ export async function saveOzonSettings(input: z.infer<typeof ozonSettingsInput>)
   if (!parsed.success) return { error: "INVALID_INPUT" };
   const { supabase, organizationId, can } = await requireOrganization();
   if (!can.overrideBlocklist) return { error: "FORBIDDEN" };
-  const settings = { auto_ship: parsed.data.autoShip } as unknown as Json;
   const existing = await getOzonProvider(supabase, organizationId);
+  // The webhook URL keeps its secret once made; a new one only when missing.
+  const settings = { auto_ship: parsed.data.autoShip, webhook_token: existing?.settings.webhookToken ?? randomBytes(32).toString("base64url") } as unknown as Json;
   const { error } = existing
     ? await supabase.from("shipping_providers").update({ settings, is_active: parsed.data.active }).eq("id", existing.id)
     : await supabase

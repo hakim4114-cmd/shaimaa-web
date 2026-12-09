@@ -100,7 +100,10 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         defaultOpen={open === "ozon"}
       >
         <p className="mb-4 text-sm text-muted-foreground">{ts.ozonDescription}</p>
-        <OzonSettingsForm keysConfigured={ozon?.credentialsSet ?? false} initial={{ active: ozon?.isActive ?? true, autoShip: ozon?.settings.autoShip ?? false }} />
+        <OzonSettingsForm
+          keysConfigured={ozon?.credentialsSet ?? false}
+          webhookUrl={ozon?.settings.webhookToken ? `${origin}/api/webhooks/ozon/${ozon.id}/${ozon.settings.webhookToken}` : null}
+          initial={{ active: ozon?.isActive ?? true, autoShip: ozon?.settings.autoShip ?? false }} />
       </CollapsibleCard>
       <CollapsibleCard
         id="rates"

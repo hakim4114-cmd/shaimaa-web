@@ -1,5 +1,6 @@
 "use client";
 
+import { Check, Copy } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useId, useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -14,7 +15,7 @@ const customerPattern = /^\d{1,20}$/;
 const keyPattern = /^[A-Za-z0-9._-]{8,300}$/;
 
 /** Settings → Ozon Express: account (customer number + API key, stored server side) and options. */
-export function OzonSettingsForm({ initial, keysConfigured }: { initial: { active: boolean; autoShip: boolean }; keysConfigured: boolean }) {
+export function OzonSettingsForm({ initial, keysConfigured, webhookUrl }: { initial: { active: boolean; autoShip: boolean }; keysConfigured: boolean; webhookUrl: string | null }) {
   const { t } = useI18n();
   const ts = t.shipping;
   const id = useId();
@@ -25,6 +26,7 @@ export function OzonSettingsForm({ initial, keysConfigured }: { initial: { activ
   const [editingKeys, setEditingKeys] = useState(!keysConfigured);
   const [customerId, setCustomerId] = useState("");
   const [apiKey, setApiKey] = useState("");
+  const [copied, setCopied] = useState(false);
   const keysValid = customerPattern.test(customerId.trim()) && keyPattern.test(apiKey.trim());
 
   function saveKeys(event: React.FormEvent) {
@@ -117,6 +119,31 @@ export function OzonSettingsForm({ initial, keysConfigured }: { initial: { activ
           </Button>
         </div>
       </form>
+
+      {webhookUrl ? (
+        <div className="rounded-md bg-surface-muted p-4 text-sm">
+          <p className="font-medium">{ts.webhookTitle}</p>
+          <p className="mt-1 text-muted-foreground">{ts.ozonWebhookHelp}</p>
+          <div className="mt-3 flex items-center gap-2">
+            <code dir="ltr" className="min-w-0 flex-1 truncate rounded bg-surface px-2 py-1.5 text-xs ring-1 ring-border">
+              {webhookUrl}
+            </code>
+            <Button
+              variant="secondary"
+              size="icon-sm"
+              aria-label={ts.copy}
+              onClick={() => {
+                void navigator.clipboard.writeText(webhookUrl).then(() => {
+                  setCopied(true);
+                  setTimeout(() => setCopied(false), 2000);
+                });
+              }}
+            >
+              {copied ? <Check /> : <Copy />}
+            </Button>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -16,6 +16,7 @@ import type { ShipmentRow } from "@/lib/data/shipping";
 import { interpolate } from "@/lib/i18n/dictionaries";
 import { useI18n } from "@/lib/i18n/provider";
 import { formatMoney } from "@/lib/money";
+import { ozonStatusNames } from "@/lib/shipping/ozon-statuses";
 import { cn } from "@/lib/utils";
 
 type Failure = { code: AppErrorCode; detail?: string };
@@ -95,7 +96,11 @@ export function ShipmentPanel({
           {shipment.carrierStatus ? (
             <>
               <dt className="text-muted-foreground">{shipment.carrier === "ozon" ? "Ozon Express" : "Sendit"}</dt>
-              <dd className="font-medium">{ts.senditStatus[shipment.carrierStatus as keyof typeof ts.senditStatus] ?? shipment.carrierStatus}</dd>
+              <dd className="font-medium">
+                {shipment.carrier === "ozon"
+                  ? (ozonStatusNames[shipment.carrierStatus] ?? shipment.carrierStatus)
+                  : (ts.senditStatus[shipment.carrierStatus as keyof typeof ts.senditStatus] ?? shipment.carrierStatus)}
+              </dd>
             </>
           ) : null}
           {shipment.carrierDistrictName ? (

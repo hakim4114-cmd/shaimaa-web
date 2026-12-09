@@ -7,10 +7,11 @@
 - The order page offers "Ship with Ozon Express" and "Ship with Sendit" when both are on. The Ozon city comes from Ozon's public city list, with its fee, and is remembered for that city. The parcel is created with `parcel-stock = 0`: the merchant keeps the goods and hands the parcel over.
 - Automatic sending on confirmation works with either carrier, one at a time. Turning it on for one turns it off for the other. Ozon picks a city only when it is certain: the one remembered, an exact name, or "<city> Ville". Cities split into areas, such as Casablanca, wait for a manual choice.
 - Delivery follow-up → To hand over: "Delivery note" creates one Ozon delivery note (bon de livraison) for every Ozon parcel still with the merchant, then links to the note PDF and the 10×10 and A4 labels.
-- Ozon parcels: "Change status" records what Ozon reports (dropped off, failed attempt, delivered, returned), under the same rules as carrier updates. Cancelling before pickup cancels the parcel here and reminds the merchant to cancel it in Ozon's seller space too.
+- Automatic Ozon status updates: Settings → Ozon Express shows a webhook link to paste in Espace Vendeurs → Notifications. Ozon does not sign its calls, so the link carries a random 256-bit secret, and a call without it is refused. Ozon's status catalogue is mapped without guessing. Waiting and rescheduled statuses only update the details. CANCELED, DAMAGED and REMBOURSED are left for the merchant, because Ozon sends CANCELED both before pickup and at the door.
+- Ozon parcels: "Change status" (backup when the link is not set or stuck) records what Ozon reports (dropped off, failed attempt, delivered, returned), under the same rules as carrier updates. Cancelling before pickup cancels the parcel here and reminds the merchant to cancel it in Ozon's seller space too.
 
 ### Not yet
-- Automatic Ozon status updates (the tracking response and status list are not known yet) and Ozon invoices in Finance.
+- Checking a webhook event against Ozon's tracking API (its response format is not documented yet), and Ozon invoices in Finance.
 
 ## 1.23.1 — Review fixes (2026-11-22)
 

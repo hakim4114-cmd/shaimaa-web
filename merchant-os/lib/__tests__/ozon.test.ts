@@ -60,8 +60,10 @@ describe("Ozon parcel", () => {
 
 describe("Ozon settings and base URL", () => {
   it("auto-send is off unless set", () => {
-    expect(readOzonSettings({})).toEqual({ autoShip: false });
-    expect(readOzonSettings({ auto_ship: true })).toEqual({ autoShip: true });
+    expect(readOzonSettings({})).toEqual({ autoShip: false, webhookToken: null });
+    const token = "a".repeat(43);
+    expect(readOzonSettings({ auto_ship: true, webhook_token: token })).toEqual({ autoShip: true, webhookToken: token });
+    expect(readOzonSettings({ webhook_token: "short" }).webhookToken).toBeNull();
   });
   it("only a local override is honoured", () => {
     expect(ozonBaseUrl(undefined)).toBe("https://api.ozonexpress.ma");
@@ -78,5 +80,33 @@ describe("Ozon delivery note", () => {
     expect(readDeliveryNoteRef({ "ADD-DELIVERY-NOTE": { REF: "BL240115001" } })).toBe("BL240115001");
     expect(readDeliveryNoteRef({ ref: "bad ref!" })).toBeNull();
     expect(ozonDeliveryNoteLinks("BL240115001").labels10x10).toBe("https://client.ozoneexpress.ma/pdf-delivery-note-tickets-4-4?dn-ref=BL240115001");
+  });
+});
+
+describe("Ozon statuses and webhook", () => {
+  it("maps the catalogue without guessing", async () => {
+    const { mapOzonStatus, isOzonStatus } = await import("@/lib/shipping/ozon-core");
+    expect(mapOzonStatus("WAITING_PICKUP")).toBeNull();
+    expect(mapOzonStatus("PICKED_UP")).toBe("picked_up");
+    expect(mapOzonStatus("RECEIVED_IN_AGENCY")).toBe("in_transit");
+    expect(mapOzonStatus("DISTRIBUTION")).toBe("out_for_delivery");
+    expect(mapOzonStatus("NOANSWER_DAY_2")).toBe("failed_attempt");
+    expect(mapOzonStatus("DELIVERED")).toBe("delivered");
+    expect(mapOzonStatus("REFUSE")).toBe("returned_to_sender");
+    expect(mapOzonStatus("CANCELED")).toBeNull();
+    expect(mapOzonStatus("POSTPONED")).toBeNull();
+    expect(mapOzonStatus("SOMETHING_NEW")).toBeNull();
+    expect(isOzonStatus("toString")).toBe(false);
+  });
+  it("reads the webhook body", async () => {
+    const { readOzonWebhook } = await import("@/lib/shipping/ozon-core");
+    expect(readOzonWebhook({ orderId: "OZ123456", orderStatus: "DELIVERED", situation: "Livré au client", note: "" })).toEqual({
+      trackingNumber: "OZ123456",
+      status: "DELIVERED",
+      message: "Livré au client"
+    });
+    expect(readOzonWebhook({ orderId: "O", orderStatus: "DELIVERED" })).toBeNull();
+    expect(readOzonWebhook({ orderId: "OZ123456", orderStatus: "bad status!" })).toBeNull();
+    expect(readOzonWebhook([1])).toBeNull();
   });
 });

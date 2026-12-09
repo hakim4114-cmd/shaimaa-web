@@ -1,4 +1,8 @@
+import type { Database } from "@/lib/supabase/database.types";
 import { foldPlace, toSenditPhone } from "./sendit-core";
+export { ozonStatusNames } from "./ozon-statuses";
+
+type ShipmentStatus = Database["public"]["Enums"]["shipment_status"];
 
 // Ozon Express: pure helpers (no network), shared by the client, the server
 // actions and the unit tests. API facts used here (2026-12): accounts are a
@@ -16,11 +20,97 @@ export type OzonCity = { id: string; name: string; feeCents: number; refusedFeeC
 export type OzonSettings = {
   /** Send the parcel to Ozon as soon as an order is confirmed (opt-in, only one carrier at a time). */
   autoShip: boolean;
+  /** Secret part of the webhook URL (Ozon does not sign its calls). */
+  webhookToken: string | null;
 };
+
+export const webhookTokenPattern = /^[A-Za-z0-9_-]{32,64}$/;
 
 export function readOzonSettings(value: unknown): OzonSettings {
   const s = value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
-  return { autoShip: s.auto_ship === true };
+  const token = typeof s.webhook_token === "string" && webhookTokenPattern.test(s.webhook_token) ? s.webhook_token : null;
+  return { autoShip: s.auto_ship === true, webhookToken: token };
+}
+
+/**
+ * Ozon status → our shipment status (Ozon's catalogue, 2026-12). NULL = details
+ * only: the shipment keeps its status (waiting for pickup, rescheduled, a
+ * cancellation or damage the merchant must look at, refund, test).
+ * CANCELED is not applied automatically: Ozon sends it both before pickup and
+ * at the door, and only the merchant knows which.
+ */
+const ozonStatusMap: Record<string, ShipmentStatus | null> = {
+  NEW_PARCEL: null,
+  WAITING_PICKUP: null,
+  PRE_PICKED_UP: null,
+  PICKED_UP: "picked_up",
+  SENT: "in_transit",
+  RECEIVED: "in_transit",
+  SENT_TO_AGENCY: "in_transit",
+  RECEIVED_IN_AGENCY: "in_transit",
+  ONV: "in_transit",
+  SENT_BY_AMANA: "in_transit",
+  DELAYED: "in_transit",
+  VLMN: "in_transit",
+  DISTRIBUTION: "out_for_delivery",
+  IN_PROGRESS: "out_for_delivery",
+  PROGRAMED: "out_for_delivery",
+  RPO: "out_for_delivery",
+  NOANSWER: "failed_attempt",
+  NOANSWER_DAY_2: "failed_attempt",
+  NOANSWER_DAY_3: "failed_attempt",
+  NOANSWER_TEAM: "failed_attempt",
+  UNREACHABLE: "failed_attempt",
+  UNREACHABLE_TEAM: "failed_attempt",
+  VOICEMAIL: "failed_attempt",
+  VOICEMAIL_TEAM: "failed_attempt",
+  DEPLA: "failed_attempt",
+  DEPLA_DAY_2: "failed_attempt",
+  DEPLA_DAY_3: "failed_attempt",
+  EN: "failed_attempt",
+  SANS_ADRE: "failed_attempt",
+  OUT_OF_AREA: "failed_attempt",
+  SCTR: "failed_attempt",
+  NCVRT: "failed_attempt",
+  POSTPONED: null,
+  POSTPONED_TEAM: null,
+  INT: null,
+  CANCELED: null,
+  CANCELED_TEAM: null,
+  DAMAGED: null,
+  BAM_SEIZED: null,
+  REMBOURSED: null,
+  TEST_STATUT: null,
+  DELIVERED: "delivered",
+  REFUSE: "returned_to_sender",
+  DECLINED: "returned_to_sender",
+  RETURNED: "returned_to_sender",
+  RETURN_BY_AMANA: "returned_to_sender"
+};
+
+export function isOzonStatus(value: string): boolean {
+  return Object.prototype.hasOwnProperty.call(ozonStatusMap, value);
+}
+
+export function mapOzonStatus(status: string): ShipmentStatus | null {
+  return isOzonStatus(status) ? (ozonStatusMap[status] ?? null) : null;
+}
+
+export type OzonWebhook = { trackingNumber: string; status: string; message: string };
+
+/** Webhook body: {"orderId": "OZ123456", "orderStatus": "DELIVERED", "situation": "Livré au client", "note": ""}. */
+export function readOzonWebhook(body: unknown): OzonWebhook | null {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return null;
+  const b = body as Record<string, unknown>;
+  const tracking = typeof b.orderId === "string" ? b.orderId.trim() : "";
+  const status = typeof b.orderStatus === "string" ? b.orderStatus.trim().toUpperCase() : "";
+  if (!/^[A-Za-z0-9._/-]{3,64}$/.test(tracking) || !/^[A-Z0-9_]{2,40}$/.test(status)) return null;
+  const message = [b.situation, b.note]
+    .filter((v): v is string => typeof v === "string" && v.trim() !== "")
+    .map((v) => v.trim())
+    .join(" — ")
+    .slice(0, 1000);
+  return { trackingNumber: tracking, status, message };
 }
 
 /** The real API, unless OZON_API_BASE_URL points to this machine (end-to-end mock). */
