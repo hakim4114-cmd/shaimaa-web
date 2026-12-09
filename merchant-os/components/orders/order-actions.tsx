@@ -55,7 +55,7 @@ export function useAutoShipAfterConfirm() {
   const router = useRouter();
   const report = (result: AutoShipResult) => {
     if (result.status === "off") return;
-    if (result.status === "shipped") toast.success(interpolate(ts.autoShipped, { code: result.code, district: result.district }));
+    if (result.status === "shipped") toast.success(interpolate(ts.autoShipped, { carrier: result.carrier === "ozon" ? "Ozon Express" : "Sendit", code: result.code, district: result.district }));
     else if (result.status === "skipped") toast.info(result.reason === "scheduled" ? ts.autoShipScheduled : result.reason === "district_unknown" ? ts.autoShipNoDistrict : ts.autoShipNotPossible);
     else toast.error(`${ts.autoShipFailed} ${t.errors[result.error]}${result.detail ? ` (${result.detail})` : ""}`);
   };

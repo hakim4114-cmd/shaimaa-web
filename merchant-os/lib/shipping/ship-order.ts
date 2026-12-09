@@ -5,11 +5,14 @@ import type { AppErrorCode } from "@/lib/data/errors";
 import { mapDatabaseError } from "@/lib/data/errors";
 import type { requireOrganization } from "@/lib/data/context";
 import { getOrder, type OrderDetail } from "@/lib/data/orders";
-import { getSenditProvider, type SenditProvider } from "@/lib/data/shipping";
+import { getOzonProvider, getSenditProvider, type OzonProvider, type SenditProvider } from "@/lib/data/shipping";
 import type { Json } from "@/lib/supabase/database.types";
 import { SenditError, createDelivery, deleteDelivery, searchDistricts, type SenditKeys } from "./sendit";
 import { buildDeliveryPayload, pickDistrictForCity } from "./sendit-core";
 import { loadSenditKeys } from "./sendit-keys";
+import { OzonError, addOzonParcel, ozonCities } from "./ozon";
+import { pickOzonCity, type OzonKeys } from "./ozon-core";
+import { loadOzonKeys } from "./ozon-keys";
 
 type Ctx = Awaited<ReturnType<typeof requireOrganization>>;
 export type District = { id: string; name: string; feeCents: number };
@@ -83,35 +86,104 @@ export async function shipOrder(ctx: Ctx, provider: SenditProvider, keys: Sendit
   return { code: parcel.code };
 }
 
+/**
+ * Creates the Ozon Express parcel for a confirmed order and registers it.
+ * Ozon has no API to delete a parcel that we know of, so if registering
+ * fails after Ozon accepted it, the tracking number is reported in the error
+ * for the merchant to cancel it on Ozon's side.
+ */
+export async function shipOrderWithOzon(ctx: Ctx, provider: OzonProvider, keys: OzonKeys, order: OrderDetail, city: { id: string; name: string; feeCents: number }): Promise<ShipOutcome> {
+  const { supabase, organizationId } = ctx;
+  if (!order.contact) return { error: "NOT_FOUND" };
+  if (!["confirmed", "preparing", "ready_to_ship"].includes(order.status)) return { error: "ORDER_NOT_SHIPPABLE" };
+
+  let parcel: Awaited<ReturnType<typeof addOzonParcel>>;
+  try {
+    parcel = await addOzonParcel(
+      keys,
+      { fullName: order.contact.fullName, phone: order.contact.phone, address: [order.contact.address, order.city].filter(Boolean).join(", "), codAmountCents: order.codAmountCents },
+      city.id
+    );
+  } catch (error) {
+    return error instanceof OzonError ? { error: error.code, detail: error.detail } : { error: "UNKNOWN" };
+  }
+
+  const { error } = await supabase.rpc("register_carrier_shipment", {
+    p_order_id: order.id,
+    p_provider_id: provider.id,
+    p_tracking_number: parcel.trackingNumber,
+    p_shipping_cost_cents: parcel.feeCents || city.feeCents,
+    p_carrier: { district_id: city.id, district_name: parcel.cityName || city.name } as unknown as Json
+  });
+  if (error) return { error: mapDatabaseError(error), detail: `Ozon ${parcel.trackingNumber}` };
+
+  if (order.cityId !== null) {
+    await supabase.from("carrier_city_districts").upsert(
+      { provider_id: provider.id, city_id: order.cityId, organization_id: organizationId, district_id: city.id, district_name: city.name.slice(0, 160), updated_at: new Date().toISOString() },
+      { onConflict: "provider_id,city_id" }
+    );
+  }
+  return { code: parcel.trackingNumber };
+}
+
 export type AutoShipResult =
   | { status: "off" }
-  | { status: "shipped"; code: string; district: string }
+  | { status: "shipped"; code: string; district: string; carrier: "sendit" | "ozon" }
   | { status: "skipped"; reason: "district_unknown" | "no_keys" | "not_allowed" | "scheduled" }
   | { status: "failed"; error: AppErrorCode; detail?: string };
 
-/** After a confirmation: sends the parcel when the merchant turned it on and the district is certain. */
+/**
+ * After a confirmation: sends the parcel with the carrier the merchant chose
+ * for automatic sending (at most one), when the destination is certain.
+ */
 export async function autoShipAfterConfirmation(ctx: Ctx, orderId: string): Promise<AutoShipResult> {
   const { supabase, organizationId, can } = ctx;
-  const provider = await getSenditProvider(supabase, organizationId);
-  if (!provider || !provider.isActive || !provider.settings.autoShip) return { status: "off" };
+  const [sendit, ozon] = await Promise.all([getSenditProvider(supabase, organizationId), getOzonProvider(supabase, organizationId)]);
+  const useOzon = !!ozon && ozon.isActive && ozon.settings.autoShip;
+  const useSendit = !useOzon && !!sendit && sendit.isActive && sendit.settings.autoShip;
+  if (!useOzon && !useSendit) return { status: "off" };
   if (!can.prepareOrders || !can.seeContacts) return { status: "skipped", reason: "not_allowed" };
-  const keys = await loadSenditKeys(organizationId);
-  if (!keys) return { status: "skipped", reason: "no_keys" };
   const order = await getOrder(supabase, organizationId, orderId, { withContacts: true, withCalls: false });
   if (!order || order.status !== "confirmed") return { status: "off" };
   // The customer asked for a later day: it is sent the day before, not now.
   if (shipsLater(order.deliverOn, businessDay(new Date()))) return { status: "skipped", reason: "scheduled" };
+  return useOzon && ozon ? autoShipOzon(ctx, ozon, order) : autoShipSendit(ctx, sendit as SenditProvider, order);
+}
 
-  let district: District | null = null;
-  if (order.cityId !== null) {
-    const { data } = await supabase
-      .from("carrier_city_districts")
-      .select("district_id, district_name")
-      .eq("provider_id", provider.id)
-      .eq("city_id", order.cityId)
-      .maybeSingle();
-    if (data) district = { id: data.district_id, name: data.district_name, feeCents: 0 };
+async function rememberedDestination(ctx: Ctx, providerId: string, cityId: number | null) {
+  if (cityId === null) return null;
+  const { data } = await ctx.supabase
+    .from("carrier_city_districts")
+    .select("district_id, district_name")
+    .eq("provider_id", providerId)
+    .eq("city_id", cityId)
+    .maybeSingle();
+  return data ? { id: data.district_id, name: data.district_name, feeCents: 0 } : null;
+}
+
+async function autoShipOzon(ctx: Ctx, provider: OzonProvider, order: OrderDetail): Promise<AutoShipResult> {
+  const keys = await loadOzonKeys(ctx.organizationId);
+  if (!keys) return { status: "skipped", reason: "no_keys" };
+  let city = await rememberedDestination(ctx, provider.id, order.cityId);
+  if (!city && order.city.trim()) {
+    try {
+      const found = pickOzonCity(order.city, await ozonCities());
+      if (found) city = { id: found.id, name: found.name, feeCents: found.feeCents };
+    } catch {
+      // City list unavailable: leave it for manual shipping.
+    }
   }
+  if (!city) return { status: "skipped", reason: "district_unknown" };
+  const outcome = await shipOrderWithOzon(ctx, provider, keys, order, city);
+  if (outcome.error || !outcome.code) return { status: "failed", error: outcome.error ?? "UNKNOWN", detail: outcome.detail };
+  await ctx.supabase.rpc("add_order_note", { p_order_id: order.id, p_note: `Ozon Express: ${outcome.code} (auto, ${city.name})` });
+  return { status: "shipped", code: outcome.code, district: city.name, carrier: "ozon" };
+}
+
+async function autoShipSendit(ctx: Ctx, provider: SenditProvider, order: OrderDetail): Promise<AutoShipResult> {
+  const keys = await loadSenditKeys(ctx.organizationId);
+  if (!keys) return { status: "skipped", reason: "no_keys" };
+  let district: District | null = await rememberedDestination(ctx, provider.id, order.cityId);
   if (!district && order.city.trim()) {
     try {
       const found = pickDistrictForCity(order.city, await searchDistricts(keys, order.city, provider.settings.pickupDistrictId));
@@ -124,6 +196,6 @@ export async function autoShipAfterConfirmation(ctx: Ctx, orderId: string): Prom
 
   const outcome = await shipOrder(ctx, provider, keys, order, district);
   if (outcome.error || !outcome.code) return { status: "failed", error: outcome.error ?? "UNKNOWN", detail: outcome.detail };
-  await supabase.rpc("add_order_note", { p_order_id: order.id, p_note: `Sendit: ${outcome.code} (auto, ${district.name})` });
-  return { status: "shipped", code: outcome.code, district: district.name };
+  await ctx.supabase.rpc("add_order_note", { p_order_id: order.id, p_note: `Sendit: ${outcome.code} (auto, ${district.name})` });
+  return { status: "shipped", code: outcome.code, district: district.name, carrier: "sendit" };
 }

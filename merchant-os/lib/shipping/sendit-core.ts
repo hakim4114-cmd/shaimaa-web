@@ -114,7 +114,7 @@ export function readSenditSettings(value: unknown): SenditSettings {
   };
 }
 
-const foldPlace = (s: string) =>
+export const foldPlace = (s: string) =>
   s
     .toLowerCase()
     .normalize("NFD")
