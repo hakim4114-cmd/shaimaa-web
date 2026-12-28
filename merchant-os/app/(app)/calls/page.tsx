@@ -4,6 +4,7 @@ import { requireOrganization } from "@/lib/data/context";
 import { listCampaigns } from "@/lib/data/money";
 import { getCustomerHistory, getOrder, listOrders } from "@/lib/data/orders";
 import { businessDay } from "@/lib/datetime";
+import { syncProductsSoon } from "@/lib/integrations/shopify-products";
 import { isGivenUp } from "@/lib/orders/calls";
 import { getI18n } from "@/lib/i18n/server";
 import { CallWorkspace, type QueueItem } from "./call-workspace";
@@ -28,6 +29,8 @@ export default async function CallsPage({ searchParams }: { searchParams: Promis
   const tc = t.calls;
   const { supabase, organizationId, can } = await requireOrganization();
   if (!can.manageOrders) redirect("/orders");
+  // Holds end with time, not with an action: opening this page tells Shopify about pieces that are free again.
+  syncProductsSoon(organizationId);
   const params = await searchParams;
 
   const clock = readClock();

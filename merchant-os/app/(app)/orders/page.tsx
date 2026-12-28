@@ -10,6 +10,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { TBody, TD, TH, THead, TR, Table } from "@/components/ui/table";
 import { requireOrganization } from "@/lib/data/context";
 import { countOrdersByView, listOrders, orderViews, type OrderListRow, type OrderView } from "@/lib/data/orders";
+import { syncProductsSoon } from "@/lib/integrations/shopify-products";
 import { formatDateTime, formatDay } from "@/lib/datetime";
 import type { Dictionary } from "@/lib/i18n/dictionaries";
 import { interpolate } from "@/lib/i18n/dictionaries";
@@ -57,6 +58,8 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
   const q = typeof params.q === "string" ? params.q.trim().slice(0, 100) : "";
   const view = orderViews.find((v) => v === params.view) ?? (q ? "all" : "to_call");
   const { supabase, organizationId, can } = await requireOrganization();
+  // Holds end with time, not with an action: opening this page tells Shopify about pieces that are free again.
+  syncProductsSoon(organizationId);
   const [orders, counts, inbox] = await Promise.all([
     listOrders(supabase, organizationId, { view, q, withContacts: can.seeContacts }),
     countOrdersByView(supabase, organizationId),

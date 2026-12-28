@@ -209,8 +209,8 @@ Rules marked **[DB]** are enforced by `20261228000500_shopify_cancel.sql` and co
 Rules marked **[DB]** are enforced by `20261228000400_shopify_products.sql` and covered by `supabase/tests/95c_shopify_products.test.sql`.
 
 - Merchant OS decides price and stock; a change made in Shopify is replaced the next time that product is sent.
-- Stock for sale = on hand − reserved − pieces of orders not confirmed yet (`new`, `confirmation_pending`), never below zero **[DB]**. Unanswered orders therefore hold stock until they are cancelled.
-- The order form refuses more pieces than that, whatever Shopify shows **[DB]**.
+- Stock for sale = on hand − reserved − pieces of orders not confirmed yet (`new`, `confirmation_pending`), never below zero **[DB]**. An order holds its pieces for 48 hours after it arrives, then they are for sale again and the order stays (1.28.3, `20261228000700_stock_hold.sql`, `supabase/tests/95e_stock_hold.test.sql`) **[DB]**. Confirming it later is refused when the pieces are gone **[DB]**. Shopify hears of the end of a hold at the next change, or when the home, orders or calls page is opened.
+- The order form refuses more pieces than that, whatever Shopify shows **[DB]**, and more than 3 pieces in one order.
 - Drafts stay here; products and variants switched off here get a stock of zero in Shopify **[DB]**.
 - Only owner/admin turn it on or off **[DB]**.
 - A new product gets a readable, unique address from its name and colour, else its SKU. The address of a product already in Shopify is never changed from here; when the merchant changes a published one, a redirect must go with it.

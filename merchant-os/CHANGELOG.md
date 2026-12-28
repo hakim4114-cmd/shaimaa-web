@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.28.3 — One order can no longer hold all the stock
+
+### Changed
+- The order form takes 3 pieces at most (it was 20).
+- An order not confirmed yet holds its pieces for 48 hours instead of until it is cancelled (migration `20261228000700_stock_hold`; to go back: `supabase/rollback/`). The order stays; confirming it is refused if the pieces were sold meanwhile.
+- Opening the home, orders or calls page sends Shopify the pieces that are free again.
+
 ## 1.28.2 — Order form: names, duplicates and the connection limit
 
 ### Fixed
