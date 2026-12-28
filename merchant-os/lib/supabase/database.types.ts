@@ -2291,6 +2291,10 @@ export type Database = {
         Args: { p_args?: Json; p_token_hash: string; p_tool: string }
         Returns: Json
       }
+      assistant_write: {
+        Args: { p_args?: Json; p_token_hash: string; p_tool: string }
+        Returns: Json
+      }
       campaign_report: {
         Args: { p_from: string; p_organization_id: string; p_to: string }
         Returns: {
