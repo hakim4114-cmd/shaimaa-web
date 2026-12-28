@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.28.5 — Invoices with a different amount, and the real profit
+
+### Fixed
+- One amount that differs no longer refuses the whole Sendit invoice. You see the difference and accept it; it is noted on the order and taken from the profit.
+- The profit takes off goods damaged or missing on return, goods marked damaged in stock, and what Sendit charges beyond the parcel costs. A refusal fee is still counted once.
+- Migration `20261228000900_invoice_difference_and_profit`, to apply **before** the code goes live; to go back: `supabase/rollback/`.
 ## 1.28.4 — Parcels that stop, and orders cancelled in Shopify
 
 ### Fixed

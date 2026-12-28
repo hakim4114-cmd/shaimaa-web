@@ -25,19 +25,30 @@ test("recording a Sendit payout invoice settles the delivered order", async ({ p
 
   // Collected 199 MAD, Sendit keeps its 19 MAD fee and transfers 180 MAD.
   const cod = order.cod_amount_cents / 100;
-  await addMockInvoice({
-    code: "FCT-E2E-001",
-    status: "PAID",
-    amount: cod - 19,
-    date: "2026-11-20",
-    items: [{ type: "delivery", code: shipment!.tracking_number, status: "DELIVERED", amount: cod, fee: 19 }]
-  });
+  const payout = (collected: number) =>
+    addMockInvoice({
+      code: "FCT-E2E-001",
+      status: "PAID",
+      amount: collected - 19,
+      date: "2026-11-20",
+      items: [{ type: "delivery", code: shipment!.tracking_number, status: "DELIVERED", amount: collected, fee: 19 }]
+    });
+  await payout(cod - 50);
 
   await signIn(page, owner);
   await page.goto("/cash");
   await page.getByRole("button", { name: tc.load }).click();
   await page.getByRole("button", { name: tc.check }).click();
   const dialog = page.getByRole("dialog");
+  // 50 MAD less than the order: recording waits until the owner accepts the difference.
+  await expect(dialog.getByRole("button", { name: tc.record })).toBeDisabled();
+  await dialog.getByRole("checkbox").check();
+  await expect(dialog.getByRole("button", { name: tc.record })).toBeEnabled();
+  await dialog.getByRole("button", { name: ar.common.cancel }).click();
+
+  await payout(cod);
+  await page.getByRole("button", { name: tc.check }).click();
+  await expect(dialog.getByRole("checkbox")).toHaveCount(0);
   await expect(dialog.getByText(tc.blocked)).toHaveCount(0);
   await dialog.getByRole("button", { name: tc.record }).click();
 

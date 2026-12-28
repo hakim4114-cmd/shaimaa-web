@@ -25,6 +25,7 @@ export function SenditInvoices() {
   const [invoices, setInvoices] = useState<(SenditInvoiceSummary & { recorded: boolean })[] | null>(null);
   const [selected, setSelected] = useState<{ invoice: SenditInvoiceSummary; preview: InvoicePreview } | null>(null);
   const [acceptGap, setAcceptGap] = useState(false);
+  const [acceptDifferences, setAcceptDifferences] = useState(false);
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<Failure | null>(null);
 
@@ -40,6 +41,7 @@ export function SenditInvoices() {
     startTransition(async () => {
       setError(null);
       setAcceptGap(false);
+      setAcceptDifferences(false);
       const result = await previewSenditInvoice(code);
       if (result.error || !result.data) return setError({ code: result.error ?? "UNKNOWN", detail: result.detail });
       setSelected(result.data);
@@ -48,7 +50,7 @@ export function SenditInvoices() {
   const record = () =>
     selected &&
     startTransition(async () => {
-      const result = await recordSenditInvoice({ code: selected.invoice.code, acceptGap });
+      const result = await recordSenditInvoice({ code: selected.invoice.code, acceptGap, acceptDifferences });
       if (result.error) return setError({ code: result.error, detail: result.detail });
       toast.success(tc.recorded);
       setSelected(null);
@@ -57,7 +59,9 @@ export function SenditInvoices() {
     });
 
   const p = selected?.preview;
-  const blocked = Boolean(p && (p.mismatches.length > 0 || p.unknown.length > 0));
+  const blocked = Boolean(p && (p.notDelivered.length > 0 || p.unknown.length > 0));
+  const difference = p ? p.mismatches.reduce((sum, m) => sum + m.expectedCents - m.invoicedCents, 0) : 0;
+  const unaccepted = Boolean(p?.mismatches.length) && !acceptDifferences;
   const gap = p ? p.impliedOtherCents - p.explainedOtherCents : 0;
 
   return (
@@ -134,9 +138,16 @@ export function SenditInvoices() {
                     {interpolate(tc.mismatch, { code: m.trackingNumber, order: m.orderNumber, expected: formatMoney(m.expectedCents, locale), invoiced: formatMoney(m.invoicedCents, locale) })}
                   </p>
                 ))}
+                {p.notDelivered.length ? <p className="text-danger">{interpolate(tc.notDelivered, { codes: p.notDelivered.join(", ") })}</p> : null}
                 {p.unknown.length ? <p className="text-danger">{interpolate(tc.unknown, { codes: p.unknown.join(", ") })}</p> : null}
                 {p.alreadySettled.length ? <p className="text-muted-foreground">{interpolate(tc.alreadySettled, { codes: p.alreadySettled.join(", ") })}</p> : null}
                 {blocked ? <p className="font-medium text-danger">{tc.blocked}</p> : null}
+                {!blocked && p.mismatches.length > 0 ? (
+                  <label className="flex items-start gap-2 rounded-md bg-warning-soft p-3 text-warning">
+                    <input type="checkbox" className="mt-0.5 size-5 accent-[var(--accent)]" checked={acceptDifferences} onChange={(e) => setAcceptDifferences(e.target.checked)} />
+                    <span>{interpolate(tc.acceptDifferences, { amount: formatMoney(difference, locale) })}</span>
+                  </label>
+                ) : null}
                 {!blocked && gap !== 0 ? (
                   <label className="flex items-start gap-2 rounded-md bg-warning-soft p-3 text-warning">
                     <input type="checkbox" className="mt-0.5 size-5 accent-[var(--accent)]" checked={acceptGap} onChange={(e) => setAcceptGap(e.target.checked)} />
@@ -147,7 +158,7 @@ export function SenditInvoices() {
                   <Button variant="secondary" onClick={() => setSelected(null)}>
                     {t.common.cancel}
                   </Button>
-                  <Button onClick={record} disabled={pending || blocked || (gap !== 0 && !acceptGap)}>
+                  <Button onClick={record} disabled={pending || blocked || unaccepted || (gap !== 0 && !acceptGap)}>
                     {tc.record}
                   </Button>
                 </div>

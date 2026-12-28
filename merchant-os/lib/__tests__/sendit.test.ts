@@ -117,6 +117,31 @@ describe("Sendit invoice preview", () => {
   });
 });
 
+describe("Sendit invoice with one different amount", () => {
+  const lines = readInvoiceLines([
+    { type: "delivery", code: "DH1", status: "DELIVERED", amount: "200.00", fee: "30.00" },
+    { type: "delivery", code: "DH2", status: "DELIVERED", amount: "150.00", fee: "30.00" },
+    { type: "delivery", code: "DH3", status: "REJECTED", amount: "0.00", fee: "30.00" }
+  ]);
+  const parcel = (n: number, paymentStatus = "awaiting_remittance") => ({ orderId: `o${n}`, orderNumber: `MOS-${n}`, codAmountCents: 20000, paymentStatus });
+
+  it("can be recorded, with the amount Sendit collected and the difference shown", () => {
+    const p = previewInvoice(26000, lines, new Map([["DH1", parcel(1)], ["DH2", parcel(2)]]));
+    expect(p.settle.map((s) => [s.trackingNumber, s.collectedCents])).toEqual([["DH1", 20000], ["DH2", 15000]]);
+    expect(p.mismatches).toEqual([{ trackingNumber: "DH2", orderNumber: "MOS-2", expectedCents: 20000, invoicedCents: 15000 }]);
+    expect(p.notDelivered).toEqual([]);
+    // The difference is not mistaken for a charge.
+    expect([p.impliedOtherCents, p.explainedOtherCents]).toEqual([3000, 3000]);
+  });
+
+  it("still blocks a parcel that is not delivered here", () => {
+    const p = previewInvoice(26000, lines, new Map([["DH1", parcel(1)], ["DH2", parcel(2, "pending")]]));
+    expect(p.notDelivered).toEqual(["DH2"]);
+    expect(p.settle).toHaveLength(1);
+    expect(p.mismatches).toEqual([]);
+  });
+});
+
 describe("date ranges", () => {
   const now = new Date("2026-11-17T10:00:00Z");
   it("resolves presets in Moroccan days", () => {
