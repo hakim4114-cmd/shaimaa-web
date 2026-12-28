@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.27.0 — Products, prices and stock sent to Shopify (2026-12-28)
+
+### Added
+- Settings → Online stores → "Products, prices and stock": when on, Merchant OS is the only place where price and stock change, and Shopify follows within seconds (migration `20261228000400_shopify_products`). Off by default.
+- Selling stops at zero. An order not confirmed yet holds its piece until it is confirmed or cancelled, so the last piece is not sold twice.
+- A new product arrives in Shopify hidden (draft) with its options, prices and stock. Products already there are matched by SKU, never duplicated; their name, text and photos are left alone.
+- What Shopify refuses is shown with its cause and sent again at the next change, or with "Send now".
+
+### Changed
+- With this on, an order created in Shopify no longer changes Shopify's stock by itself (`BYPASS`): Merchant OS sends the figure.
+- A shopper who sends the same form again after taking the last piece is told the order arrived, not "sold out".
+
 ## 1.26.0 — Order form on the Shopify product page (2026-12-28)
 
 ### Added

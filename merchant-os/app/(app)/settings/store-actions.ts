@@ -6,8 +6,9 @@ import { z } from "zod";
 import { requireOrganization } from "@/lib/data/context";
 import { mapDatabaseError, type AppErrorCode } from "@/lib/data/errors";
 import { connectablePlatforms } from "@/lib/integrations/platforms";
-import { checkShopifyApp, ShopifyError } from "@/lib/integrations/shopify-api";
+import { checkShopifyApp, productScopes, ShopifyError } from "@/lib/integrations/shopify-api";
 import { shopDomainPattern } from "@/lib/integrations/shopify-form";
+import { syncProducts } from "@/lib/integrations/shopify-products";
 import { loadShopifyApp, pushWaiting } from "@/lib/integrations/shopify-push";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 
@@ -102,6 +103,45 @@ export async function resendToShopify(storeId: string): Promise<{ sent?: number;
   const app = store ? await loadShopifyApp(admin, storeId) : null;
   if (!app) return { error: "NOT_FOUND" };
   const result = await pushWaiting(admin, app, organizationId, storeId, { limit: 5, force: true });
+  revalidatePath("/settings");
+  return result;
+}
+
+/** Turns the sending of products, prices and stock to Shopify on or off. */
+export async function setProductSync(storeId: string, enabled: boolean): Promise<{ ok?: true; missing?: string[]; error?: AppErrorCode }> {
+  if (!z.string().uuid().safeParse(storeId).success) return { error: "NOT_FOUND" };
+  const { supabase, organizationId, can } = await requireOrganization();
+  if (!can.overrideBlocklist) return { error: "FORBIDDEN" };
+  if (enabled) {
+    const { data: store } = await supabase.from("stores").select("id").eq("organization_id", organizationId).eq("id", storeId).maybeSingle();
+    const admin = createSupabaseAdminClient();
+    if (!admin) return { error: "SERVICE_KEY_MISSING" };
+    const app = store ? await loadShopifyApp(admin, storeId) : null;
+    if (!app) return { error: "NOT_FOUND" };
+    try {
+      const { missing } = await checkShopifyApp(app, productScopes);
+      if (missing.length) return { missing };
+    } catch (error) {
+      return { error: error instanceof ShopifyError && error.kind === "unavailable" ? "SHOPIFY_UNAVAILABLE" : "SHOPIFY_AUTH_FAILED" };
+    }
+  }
+  const { error } = await supabase.rpc("set_store_product_sync", { p_store_id: storeId, p_enabled: enabled });
+  if (error) return { error: mapDatabaseError(error) };
+  revalidatePath("/settings");
+  return { ok: true };
+}
+
+/** Sends now everything that differs, products that failed included. */
+export async function sendProductsNow(storeId: string): Promise<{ sent?: number; failed?: number; error?: AppErrorCode }> {
+  if (!z.string().uuid().safeParse(storeId).success) return { error: "NOT_FOUND" };
+  const { supabase, organizationId, can } = await requireOrganization();
+  if (!can.overrideBlocklist) return { error: "FORBIDDEN" };
+  const { data: store } = await supabase.from("stores").select("id").eq("organization_id", organizationId).eq("id", storeId).maybeSingle();
+  const admin = createSupabaseAdminClient();
+  if (!admin) return { error: "SERVICE_KEY_MISSING" };
+  const app = store ? await loadShopifyApp(admin, storeId) : null;
+  if (!app) return { error: "NOT_FOUND" };
+  const result = await syncProducts(admin, app, organizationId, storeId, { force: true, limit: 15 });
   revalidatePath("/settings");
   return result;
 }

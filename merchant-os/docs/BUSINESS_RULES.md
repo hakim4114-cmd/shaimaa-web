@@ -193,6 +193,16 @@ Rules marked **[DB]** are enforced by `20261228000300_shopify_order_form.sql` an
 - At most 3 orders per phone number and 20 per connection in an hour **[DB]**. A blocked customer stays in the inbox and is not sent to Shopify **[DB]**.
 - App keys are managed by owner/admin and readable only by the server; they are only ever sent to the shop address saved with them **[DB]**.
 
+### Products, prices and stock sent to Shopify (1.27.0)
+
+Rules marked **[DB]** are enforced by `20261228000400_shopify_products.sql` and covered by `supabase/tests/95c_shopify_products.test.sql`.
+
+- Merchant OS decides price and stock; a change made in Shopify is replaced the next time that product is sent.
+- Stock for sale = on hand − reserved − pieces of orders not confirmed yet (`new`, `confirmation_pending`), never below zero **[DB]**. Unanswered orders therefore hold stock until they are cancelled.
+- The order form refuses more pieces than that, whatever Shopify shows **[DB]**.
+- Drafts stay here; products and variants switched off here get a stock of zero in Shopify **[DB]**.
+- Only owner/admin turn it on or off **[DB]**.
+
 ## Carrier scorecard (planned — with shipping, Phase 2)
 
 Carrier choice is decided on the merchant's own measured data, not on carriers' marketing. Per carrier, and per carrier × city, over a chosen period:

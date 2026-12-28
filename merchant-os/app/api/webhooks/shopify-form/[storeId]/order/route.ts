@@ -3,6 +3,7 @@ import { reportSystemEvent } from "@/lib/data/system-events";
 import { fetchVariant } from "@/lib/integrations/shopify-api";
 import { clientHash, parseFormOrder, toStoreOrder, verifyProxySignature, type ShopifyVariant } from "@/lib/integrations/shopify-form";
 import { loadShopifyApp, pushOrder, pushWaiting } from "@/lib/integrations/shopify-push";
+import { syncProductsSoon } from "@/lib/integrations/shopify-products";
 import type { Json } from "@/lib/supabase/database.types";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 
@@ -46,7 +47,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   let variant: ShopifyVariant | null = null;
   try {
     variant = await fetchVariant(app, parsed.order.variantId);
-    if (!variant?.available) return refuse("sold_out");
+    if (!variant?.available) {
+      // The same form sent again after it took the last piece: the order is here.
+      const { data: earlier } = await admin.from("external_orders").select("id").eq("store_id", storeId).eq("external_id", parsed.order.ref).maybeSingle();
+      return earlier ? NextResponse.json({ ok: true }) : refuse("sold_out");
+    }
   } catch {
     variant = null;
   }
@@ -56,11 +61,13 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const { data, error } = await admin.rpc("place_storefront_order", { p_store_id: storeId, p_order: order as unknown as Json });
   if (error) {
     if (/TOO_MANY_ORDERS/.test(error.message)) return refuse("too_many");
+    if (/OUT_OF_STOCK/.test(error.message)) return refuse("sold_out");
     await reportSystemEvent(admin, store.organization_id, "store_webhook", `Form order from ${store.name} not saved: ${error.message}`);
     return refuse("unavailable");
   }
 
   const saved = data as { id: string };
+  syncProductsSoon(store.organization_id);
   after(async () => {
     await pushOrder(admin, app, store.organization_id, saved.id);
     await pushWaiting(admin, app, store.organization_id, storeId);

@@ -1121,6 +1121,18 @@ const en = {
       missing: "The app is missing these permissions: {scopes}. Add them, release a new version and approve it in the store.",
       resend: "Send the waiting orders"
     },
+    products: {
+      title: "Products, prices and stock",
+      on: "On",
+      off: "Off",
+      waiting: "{count} waiting",
+      rules: ["Price and stock change here only. A change made in Shopify is replaced by what is here.", "Selling stops when stock runs out. An order not confirmed yet holds its piece until you confirm or cancel it.", "A new product arrives hidden in Shopify (Draft): add its photos there, then make it Active.", "The name, text and photos of a product already in Shopify are left alone. Products are matched by SKU."],
+      before: "Before you turn this on: enter your real stock here. Any product at 0 will show as sold out in the store.",
+      sent: "{count} product(s) in Shopify.",
+      turnOn: "Turn on",
+      turnOff: "Turn off",
+      sendNow: "Send now"
+    },
     active: "Active",
     paused: "Paused",
     pause: "Pause",

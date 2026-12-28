@@ -5,6 +5,7 @@ import { z } from "zod";
 import { getDefaultLocationId } from "@/lib/data/catalog";
 import { requireOrganization } from "@/lib/data/context";
 import { mapDatabaseError, type AppErrorCode } from "@/lib/data/errors";
+import { syncProductsSoon } from "@/lib/integrations/shopify-products";
 
 const stockInput = z.object({
   variantId: z.string().uuid(),
@@ -44,5 +45,6 @@ export async function recordStockMovement(input: StockInput): Promise<{ error?: 
   revalidatePath("/inventory");
   revalidatePath(`/inventory/${parsed.data.variantId}`);
   revalidatePath("/products");
+  syncProductsSoon(organizationId);
   return {};
 }

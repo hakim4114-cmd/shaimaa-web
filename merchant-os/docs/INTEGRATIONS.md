@@ -114,6 +114,14 @@ Theme → `POST /apps/cod/order` on the shop's own domain → Shopify app proxy 
 - Outgoing calls: client credentials grant, 24-hour token kept in memory. The order carries the attribute `merchant_os_ref`; the `orders/create` webhook reads it, so the same order is never imported twice.
 - Body (JSON): `key` (one per form), `variant`, `sku`, `title`, `quantity`, `name`, `phone`, `city`, `address`, `website` (trap, must be empty). Answer: `{ ok: true }` or `{ ok: false, error }` with `fields`, `sold_out`, `too_many`, `invalid` or `unavailable`, status 200 because Shopify may replace the body of an error status.
 
+### Products, prices and stock → Shopify (1.27.0)
+
+Same app as the order form, with five more scopes: `write_products`, `write_inventory`, `read_locations`, `read_publications`, `write_publications`. New scopes need a new app version and the merchant's approval in the Shopify admin. Settings refuses to turn the sending on while one is missing.
+
+- `claim_shopify_product` returns one product whose price, SKU or stock differs from what Shopify was last told; `finish_shopify_product` records what was accepted. No triggers and no scheduled job: `syncProductsSoon()` runs after every action that changes products, stock or open orders, and catches up on anything missed. A direct change in the database is sent at the next such action.
+- New product: `productSet` (draft, fixed handle, so a lost answer never makes a second one), then `publishablePublish` to the Online Store channel. Existing product: `productVariantsBulkUpdate` (price, SKU, tracked, `DENY`), `inventorySetQuantities` (absolute, at the location that fulfils online orders), `productVariantsBulkCreate` for missing variants.
+- Not sent: name, text and photos of an existing product, cost, archiving (an archived product gets a stock of zero).
+
 Mapping notes: Shopify lines use `price` (before discounts) and `total_discounts`; shipping from `total_shipping_price_set`, else the sum of `shipping_lines`; `financial_status = paid` means nothing to collect. WooCommerce lines use `subtotal / quantity` and `discount_total`; an order is prepaid only when it is not `cod` and has `date_paid`. Phone numbers are converted to E.164 when they are Moroccan; otherwise kept as typed and flagged `invalid_phone`.
 
 Custom site format (amounts in MAD, decimals allowed):

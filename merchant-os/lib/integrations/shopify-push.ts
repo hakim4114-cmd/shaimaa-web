@@ -8,8 +8,8 @@ type Admin = NonNullable<ReturnType<typeof createSupabaseAdminClient>>;
 type Claimed = { attempts: number; number: string | null; order: Parameters<typeof orderCreateVariables>[0] };
 
 export async function loadShopifyApp(admin: Admin, storeId: string): Promise<ShopifyApp | null> {
-  const { data } = await admin.from("shopify_apps").select("shop_domain, client_id, client_secret").eq("store_id", storeId).maybeSingle();
-  return data ? { shopDomain: data.shop_domain, clientId: data.client_id, clientSecret: data.client_secret } : null;
+  const { data } = await admin.from("shopify_apps").select("shop_domain, client_id, client_secret, stores(sync_products)").eq("store_id", storeId).maybeSingle();
+  return data ? { shopDomain: data.shop_domain, clientId: data.client_id, clientSecret: data.client_secret, sendsStock: data.stores?.sync_products ?? false } : null;
 }
 
 /** Creates one saved order in Shopify. Never throws: the order is already safe here, and a failure is sent again later. */
@@ -19,7 +19,7 @@ export async function pushOrder(admin: Admin, app: ShopifyApp, organizationId: s
   if (!claimed) return false;
   try {
     const existing = claimed.attempts > 1 ? await findOrder(app, claimed.order.external_id) : null;
-    const created = existing ?? (await createOrder(app, orderCreateVariables(claimed.order, claimed.number)));
+    const created = existing ?? (await createOrder(app, orderCreateVariables(claimed.order, claimed.number, app.sendsStock)));
     await admin.rpc("finish_shopify_push", { p_external_order_id: externalOrderId, p_shopify_order_id: created.id, p_shopify_number: created.name, p_error: "" });
     return true;
   } catch (error) {
