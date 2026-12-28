@@ -80,7 +80,7 @@ Stock is reserved at confirmation, not at creation: unconfirmed COD orders are f
 
 ## COD reconciliation
 
-- A remittance lists the orders it pays. Each order must be `awaiting_remittance`, and `collected_cents` must equal the order's COD amount exactly; otherwise the whole remittance is rejected (`COD_AMOUNT_MISMATCH`) **[DB]**. Discrepancies are investigated, never absorbed silently.
+- A remittance lists the orders it pays. Each order must be `awaiting_remittance`, and `collected_cents` must equal the order's COD amount exactly; otherwise the whole remittance is rejected (`COD_AMOUNT_MISMATCH`) **[DB]**. Carrier invoices accept a difference once the owner has seen it (below). Discrepancies are recorded, never absorbed silently.
 - Fees withheld by the carrier are recorded per order; `net_received = gross_collected − fees` **[DB]**.
 - An order can be settled only once **[DB]**.
 
@@ -112,9 +112,11 @@ All figures are computed from records — never entered as totals. For a date ra
 | **Refunds** | Σ `refund_amount_cents` of returns refunded in the range. |
 | **Net revenue** | Delivered revenue − refunds. |
 | **COGS** | Σ `quantity × unit_cost_cents` of delivered lines, minus the cost of returned units inspected as `resellable` (they are back in stock). Lines with unknown cost are excluded and counted in a "cost missing" indicator. |
-| **Shipping cost** | Σ `shipments.shipping_cost_cents` for shipments that left in the range (delivered **and** refused — refusals still cost shipping) + Σ `return_shipping_fee_cents`. |
+| **Shipping cost** | Σ `shipments.shipping_cost_cents` for shipments that left in the range (delivered **and** refused — refusals still cost shipping) + Σ `return_shipping_fee_cents` + **carrier extra**: Σ (`fees + other_charges`) of invoices received in the range − the cost of the parcels they charge, so a refusal fee counts once. A credit lowers it. |
+| **Damaged goods** | Cost of refused pieces inspected as `damaged` or `missing`, and of pieces marked damaged in stock (at today's cost price). Pieces of a delivered order are already in COGS. Count corrections (`adjustment`) are not a loss. |
+| **COD difference** | Σ `difference_cents` of invoices received in the range: what delivered orders were to bring minus what the carrier collected. |
 | **Operating expenses** | Σ `expenses` in P&L categories: `packaging`, `shipping` (not tied to a shipment), `advertising`, `salaries`, `rent`, `software`, `other`. |
-| **Net profit** | Net revenue − COGS − shipping cost − operating expenses. |
+| **Net profit** | Net revenue − COGS − shipping cost − damaged goods − COD difference − operating expenses. |
 | **Cash collected** | Σ `cod_remittances.net_received_cents` received in the range. |
 | **COD receivable (outstanding)** | Σ `cod_amount_cents` of orders currently `awaiting_remittance`. A balance, not a range figure. |
 | **Cash out** | Σ all expenses (including `inventory_purchase` and `production`) + refunds paid. |
@@ -128,7 +130,7 @@ These formulas will be implemented as SQL functions (one source for dashboards, 
 ### Carrier invoices (0.7.0)
 
 - A carrier invoice is recorded once (unique reference per carrier).
-- Every delivered parcel on it must match its order's COD amount exactly, or the invoice is blocked.
+- A delivered parcel whose amount differs from its order's COD does not block the invoice: once the owner accepts, the order is settled, and the difference is kept on it (`difference_cents`, order history) and taken from the profit **[DB]** (`20261228000900_invoice_difference_and_profit.sql`, `supabase/tests/95g_invoice_difference_and_profit.test.sql`). A parcel that is unknown or not delivered here still blocks it.
 - Refusal fees, pickup fees and credits are stored as `other_charges_cents`, so that `net_received_cents` always equals the money actually paid.
 - When those lines do not fully explain the gap, the owner must confirm the gap explicitly before recording.
 
@@ -231,7 +233,7 @@ Carrier choice is decided on the merchant's own measured data, not on carriers' 
 | Outstanding COD | Σ COD awaiting remittance, aged |
 | Cost per delivered order | (Σ shipping cost + return fees) ÷ delivered |
 | Return handling | returns received ÷ refused/returned; damaged on inspection |
-| COD discrepancies | remittances rejected for amount mismatch |
+| COD discrepancies | Σ `difference_cents` of invoice lines |
 
 Shown as a comparison table with sample sizes; a carrier with fewer than 20 shipments in the period is marked "too few to judge".
 
@@ -261,7 +263,7 @@ The nine indicators, this week vs last week, each answering one question:
 | Delivered orders | How much did I really sell? | Orders delivered in the week |
 | Delivery rate | Improving or worsening? | delivered ÷ (delivered + refused + returned) among orders that reached `shipped` |
 | Cost per delivered order | What does each real customer cost me? | advertising spend ÷ delivered orders |
-| Contribution margin | What is left after variable costs? | delivered revenue − refunds − COGS − shipping cost − advertising (= net profit before fixed costs) |
+| Contribution margin | What is left after variable costs? | delivered revenue − refunds − COGS − shipping cost − damaged goods − COD difference − advertising (= net profit before fixed costs) |
 | Complaints & returns | Is there a repeated pattern? | counts by reason, product, city, carrier |
 
 Then: an ads review block (spend, delivered orders and cost per delivered order per campaign) and the **decision of the week** field.

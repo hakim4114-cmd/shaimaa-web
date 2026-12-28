@@ -355,6 +355,7 @@ export type Database = {
       cod_remittance_items: {
         Row: {
           collected_cents: number
+          difference_cents: number
           fee_cents: number
           id: string
           order_id: string
@@ -363,6 +364,7 @@ export type Database = {
         }
         Insert: {
           collected_cents: number
+          difference_cents?: number
           fee_cents?: number
           id?: string
           order_id: string
@@ -371,6 +373,7 @@ export type Database = {
         }
         Update: {
           collected_cents?: number
+          difference_cents?: number
           fee_cents?: number
           id?: string
           order_id?: string
@@ -1900,6 +1903,7 @@ export type Database = {
           carrier_district_id: string | null
           carrier_district_name: string | null
           carrier_message: string | null
+          carrier_invoice_id: string | null
           carrier_status: string | null
           carrier_updated_at: string | null
           cod_amount_cents: number
@@ -1925,6 +1929,7 @@ export type Database = {
           carrier_district_id?: string | null
           carrier_district_name?: string | null
           carrier_message?: string | null
+          carrier_invoice_id?: string | null
           carrier_status?: string | null
           carrier_updated_at?: string | null
           cod_amount_cents?: number
@@ -1950,6 +1955,7 @@ export type Database = {
           carrier_district_id?: string | null
           carrier_district_name?: string | null
           carrier_message?: string | null
+          carrier_invoice_id?: string | null
           carrier_status?: string | null
           carrier_updated_at?: string | null
           cod_amount_cents?: number
@@ -2866,10 +2872,12 @@ export type Database = {
       }
       record_carrier_invoice: {
         Args: {
+          p_accept_differences?: boolean
           p_invoice_amount_cents: number
           p_items: Json
           p_note?: string
           p_organization_id: string
+          p_other_parcels?: string[]
           p_provider_id: string
           p_received_on: string
           p_reference: string

@@ -212,7 +212,10 @@ export type KnownParcel = { orderId: string; orderNumber: string; codAmountCents
 
 export type InvoicePreview = {
   settle: { trackingNumber: string; orderNumber: string; collectedCents: number; feeCents: number }[];
+  /** Settled with another amount than the order's; recorded only once the owner accepts. */
   mismatches: { trackingNumber: string; orderNumber: string; expectedCents: number; invoicedCents: number }[];
+  /** Paid on the invoice but not delivered here: blocks recording, like an unknown parcel. */
+  notDelivered: string[];
   alreadySettled: string[];
   unknown: string[];
   otherLines: SenditInvoiceLine[];
@@ -225,8 +228,8 @@ export type InvoicePreview = {
 };
 
 /**
- * Compares an invoice with our parcels. Only delivered parcels whose amount
- * equals the order's COD can be settled; any mismatch blocks recording.
+ * Compares an invoice with our parcels. Only delivered parcels can be settled;
+ * one with another amount is settled with that amount, and its difference shown.
  * Refusal and cancellation lines carry a fee and no money; pickups are fees;
  * extras paid by Sendit and credits are in the merchant's favour (assumed:
  * the guide does not document their sign, so the preview shows any gap).
@@ -235,6 +238,7 @@ export function previewInvoice(invoiceAmountCents: number, lines: SenditInvoiceL
   const preview: InvoicePreview = {
     settle: [],
     mismatches: [],
+    notDelivered: [],
     alreadySettled: [],
     unknown: [],
     otherLines: [],
@@ -250,9 +254,12 @@ export function previewInvoice(invoiceAmountCents: number, lines: SenditInvoiceL
         preview.unknown.push(line.code);
       } else if (parcel.paymentStatus === "settled") {
         preview.alreadySettled.push(line.code);
-      } else if (parcel.codAmountCents !== line.amountCents || parcel.paymentStatus !== "awaiting_remittance") {
-        preview.mismatches.push({ trackingNumber: line.code, orderNumber: parcel.orderNumber, expectedCents: parcel.codAmountCents, invoicedCents: line.amountCents });
+      } else if (parcel.paymentStatus !== "awaiting_remittance") {
+        preview.notDelivered.push(line.code);
       } else {
+        if (parcel.codAmountCents !== line.amountCents) {
+          preview.mismatches.push({ trackingNumber: line.code, orderNumber: parcel.orderNumber, expectedCents: parcel.codAmountCents, invoicedCents: line.amountCents });
+        }
         preview.settle.push({ trackingNumber: line.code, orderNumber: parcel.orderNumber, collectedCents: line.amountCents, feeCents: line.feeCents });
         preview.deliveredGrossCents += line.amountCents;
         preview.deliveredFeesCents += line.feeCents;

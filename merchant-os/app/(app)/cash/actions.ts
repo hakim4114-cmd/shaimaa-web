@@ -76,7 +76,7 @@ export async function previewSenditInvoice(code: string): Promise<CashResult<{ i
   }
 }
 
-const recordInput = z.object({ code: z.string().regex(/^[A-Za-z0-9_-]{2,40}$/), acceptGap: z.boolean() });
+const recordInput = z.object({ code: z.string().regex(/^[A-Za-z0-9_-]{2,40}$/), acceptGap: z.boolean(), acceptDifferences: z.boolean() });
 
 export async function recordSenditInvoice(input: z.infer<typeof recordInput>): Promise<CashResult> {
   const parsed = recordInput.safeParse(input);
@@ -85,7 +85,7 @@ export async function recordSenditInvoice(input: z.infer<typeof recordInput>): P
     const built = await buildPreview(parsed.data.code);
     if ("error" in built) return { error: built.error };
     const { supabase, organizationId, provider, invoice, preview } = built;
-    if (preview.mismatches.length > 0 || preview.unknown.length > 0) return { error: "INVOICE_HAS_MISMATCHES" };
+    if (preview.notDelivered.length > 0 || preview.unknown.length > 0 || (preview.mismatches.length > 0 && !parsed.data.acceptDifferences)) return { error: "INVOICE_HAS_MISMATCHES" };
     if (preview.impliedOtherCents !== preview.explainedOtherCents && !parsed.data.acceptGap) return { error: "INVOICE_GAP_UNCONFIRMED" };
     const receivedOn = /^\d{4}-\d{2}-\d{2}$/.test(invoice.date) ? invoice.date : new Date().toISOString().slice(0, 10);
     const { error } = await supabase.rpc("record_carrier_invoice", {
@@ -95,7 +95,9 @@ export async function recordSenditInvoice(input: z.infer<typeof recordInput>): P
       p_received_on: receivedOn,
       p_items: preview.settle.map((s) => ({ tracking_number: s.trackingNumber, collected_cents: s.collectedCents, fee_cents: s.feeCents })) as unknown as Json,
       p_invoice_amount_cents: invoice.amountCents,
-      p_note: `Sendit ${invoice.status}`
+      p_note: `Sendit ${invoice.status}`,
+      p_accept_differences: parsed.data.acceptDifferences,
+      p_other_parcels: preview.otherLines.flatMap((l) => (l.type === "delivery" ? [l.code] : []))
     });
     if (error) return { error: mapDatabaseError(error), detail: error.details ?? undefined };
     revalidatePath("/cash");

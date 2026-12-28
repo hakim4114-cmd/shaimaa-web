@@ -12,6 +12,8 @@ export function ProfitAndLoss({ report, t, locale }: { report: Report; t: Dictio
     { label: tm.pnl.refunds, cents: report.refundsCents, sign: "-" },
     { label: tm.pnl.cogs, cents: report.cogsCents, sign: "-" },
     { label: tm.pnl.shipping, cents: report.shippingCostCents, sign: "-" },
+    ...(report.damagedCents !== 0 ? [{ label: tm.pnl.damaged, cents: report.damagedCents, sign: "-" as const }] : []),
+    ...(report.codDifferenceCents !== 0 ? [{ label: tm.pnl.codDifference, cents: report.codDifferenceCents, sign: "-" as const }] : []),
     { label: tm.pnl.opex, cents: report.operatingExpensesCents, sign: "-" },
     { label: tm.pnl.netProfit, cents: report.netProfitCents, sign: "=", strong: true }
   ];

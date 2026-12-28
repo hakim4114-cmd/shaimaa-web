@@ -89,6 +89,7 @@ export default async function CashPage() {
                     <span className="tabular font-medium">{r.reference || "—"}</span>
                     <span className="tabular block text-xs text-muted-foreground">
                       {r.receivedOn} · {interpolate(tc.parcels, { count: r.items })} · {tc.fees} {formatMoney(r.feesCents + r.otherCents, locale)}
+                      {r.differenceCents !== 0 ? ` · ${tc.difference} ${formatMoney(r.differenceCents, locale)}` : null}
                     </span>
                   </span>
                   <span className="tabular shrink-0 font-semibold text-success">{formatMoney(r.netCents, locale)}</span>

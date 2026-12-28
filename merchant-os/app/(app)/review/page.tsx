@@ -21,7 +21,7 @@ const deliveryRate = (r: Report) => {
   const d = r.ordersDelivered + r.ordersRefused + r.ordersReturned;
   return d ? r.ordersDelivered / d : null;
 };
-const contribution = (r: Report) => r.netRevenueCents - r.cogsCents - r.shippingCostCents - r.advertisingCents;
+const contribution = (r: Report) => r.netRevenueCents - r.cogsCents - r.shippingCostCents - r.damagedCents - r.codDifferenceCents - r.advertisingCents;
 
 /** Days since delivery, by bucket — computed outside render (uses the clock). */
 function ageBuckets(rows: { codAmountCents: number; deliveredAt: string | null }[]) {

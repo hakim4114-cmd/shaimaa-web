@@ -43,6 +43,8 @@ export type Report = {
   cogsCents: number;
   costMissingLines: number;
   shippingCostCents: number;
+  damagedCents: number;
+  codDifferenceCents: number;
   operatingExpensesCents: number;
   advertisingCents: number;
   netProfitCents: number;
@@ -76,6 +78,8 @@ export async function getReport(supabase: Client, organizationId: string, from: 
     cogsCents: num(r.cogs_cents),
     costMissingLines: num(r.cost_missing_lines),
     shippingCostCents: num(r.shipping_cost_cents),
+    damagedCents: num(r.damaged_cents),
+    codDifferenceCents: num(r.cod_difference_cents),
     operatingExpensesCents: num(r.operating_expenses_cents),
     advertisingCents: num(r.advertising_cents),
     netProfitCents: num(r.net_profit_cents),
@@ -231,17 +235,17 @@ export async function listReceivable(supabase: Client, organizationId: string): 
   }));
 }
 
-export type RemittanceRow = { id: string; reference: string; receivedOn: string; grossCents: number; feesCents: number; otherCents: number; netCents: number; items: number };
+export type RemittanceRow = { id: string; reference: string; receivedOn: string; grossCents: number; feesCents: number; otherCents: number; netCents: number; items: number; differenceCents: number };
 
 export async function listRemittances(supabase: Client, organizationId: string): Promise<RemittanceRow[]> {
   const { data } = await supabase
     .from("cod_remittances")
-    .select("id, reference, received_on, gross_collected_cents, fees_cents, other_charges_cents, net_received_cents, items:cod_remittance_items(count)")
+    .select("id, reference, received_on, gross_collected_cents, fees_cents, other_charges_cents, net_received_cents, items:cod_remittance_items(difference_cents)")
     .eq("organization_id", organizationId)
     .order("received_on", { ascending: false })
     .limit(100)
     .overrideTypes<
-      { id: string; reference: string; received_on: string; gross_collected_cents: number; fees_cents: number; other_charges_cents: number; net_received_cents: number; items: { count: number }[] }[],
+      { id: string; reference: string; received_on: string; gross_collected_cents: number; fees_cents: number; other_charges_cents: number; net_received_cents: number; items: { difference_cents: number }[] }[],
       { merge: false }
     >();
   return (data ?? []).map((row) => ({
@@ -252,7 +256,8 @@ export async function listRemittances(supabase: Client, organizationId: string):
     feesCents: row.fees_cents,
     otherCents: row.other_charges_cents,
     netCents: row.net_received_cents,
-    items: row.items?.[0]?.count ?? 0
+    items: row.items.length,
+    differenceCents: row.items.reduce((sum, i) => sum + i.difference_cents, 0)
   }));
 }
 
