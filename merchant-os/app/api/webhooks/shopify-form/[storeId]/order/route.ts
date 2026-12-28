@@ -69,7 +69,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const saved = data as { id: string };
   syncProductsSoon(store.organization_id);
   after(async () => {
-    await pushOrder(admin, app, store.organization_id, saved.id);
+    await pushOrder(admin, app, store.organization_id, storeId, saved.id);
     await pushWaiting(admin, app, store.organization_id, storeId);
   });
   return NextResponse.json({ ok: true });

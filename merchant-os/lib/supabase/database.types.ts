@@ -2138,6 +2138,10 @@ export type Database = {
       shopify_order_pushes: {
         Row: {
           attempts: number
+          cancel_attempts: number
+          cancel_error: string
+          cancel_next_at: string
+          cancel_status: string
           created_at: string
           external_order_id: string
           last_error: string
@@ -2151,6 +2155,10 @@ export type Database = {
         }
         Insert: {
           attempts?: number
+          cancel_attempts?: number
+          cancel_error?: string
+          cancel_next_at?: string
+          cancel_status?: string
           created_at?: string
           external_order_id: string
           last_error?: string
@@ -2164,6 +2172,10 @@ export type Database = {
         }
         Update: {
           attempts?: number
+          cancel_attempts?: number
+          cancel_error?: string
+          cancel_next_at?: string
+          cancel_status?: string
           created_at?: string
           external_order_id?: string
           last_error?: string
@@ -2353,6 +2365,18 @@ export type Database = {
       place_storefront_order: {
         Args: { p_order: Json; p_store_id: string }
         Returns: Json
+      }
+      claim_shopify_cancel: {
+        Args: { p_external_order_id?: string; p_force?: boolean; p_skip?: string[]; p_store_id: string }
+        Returns: Json
+      }
+      finish_shopify_cancel: {
+        Args: { p_error: string; p_external_order_id: string }
+        Returns: undefined
+      }
+      shopify_orders_waiting: {
+        Args: { p_organization_id: string }
+        Returns: { store_id: string; waiting: number }[]
       }
       claim_shopify_product: {
         Args: { p_force?: boolean; p_skip?: string[]; p_store_id: string }

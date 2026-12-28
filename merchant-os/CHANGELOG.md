@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.28.0 — An order cancelled here is cancelled in Shopify (2026-12-28)
+
+### Added
+- Cancelling an order that came from the product page form also cancels it in Shopify, once, without a message to the customer (migration `20261228000500_shopify_cancel`). Its pieces go back on sale once: Merchant OS sends the new figure, or Shopify restocks by itself when it holds the stock.
+- A cancellation Shopify did not take is shown in Problems, on the order, and tried again at the next change or from Settings → Online stores → "Send the waiting orders".
+
+### Changed
+- An order cancelled before Shopify received it is no longer sent there.
+
 ## 1.27.0 — Products, prices and stock sent to Shopify (2026-12-28)
 
 ### Added

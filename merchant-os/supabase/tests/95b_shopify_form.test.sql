@@ -114,6 +114,58 @@ select public.finish_shopify_push(:'e1', 'gid://shopify/Order/1', '#1001', null)
 select tests.eq((select status || ' ' || shopify_number from public.shopify_order_pushes where external_order_id = :'e1'), 'sent #1001', 'a success is recorded');
 select tests.eq(public.claim_shopify_push(:'e1', true) is null, true, 'a sent order is never sent again');
 
+-- An order cancelled here is cancelled in Shopify, once (1.28.0) -------------------
+reset role;
+select o.id as o1 from public.orders o join public.external_orders e on e.order_id = o.id where e.id = :'e1' \gset
+select r ->> 'id' as x1 from (select public.place_storefront_order(:'shop', tests.order_payload('form:dddddddddddddddd1', 'WAL-BLK', '+212633333331')) r) x \gset
+select r ->> 'id' as x2 from (select public.place_storefront_order(:'shop', tests.order_payload('form:dddddddddddddddd2', 'WAL-BLK', '+212633333332')) r) x \gset
+set local role authenticated;
+select tests.login(:'owner');
+select tests.expect_error(format($$select public.claim_shopify_cancel(%L)$$, :'shop'), 'permission denied');
+select tests.expect_error(format($$select public.finish_shopify_cancel(%L, '')$$, :'e1'), 'permission denied');
+reset role;
+set local role service_role;
+select tests.eq(public.claim_shopify_cancel(:'shop') is null, true, 'nothing to cancel while the order is open');
+reset role;
+set local role authenticated;
+select tests.login(:'owner');
+select waiting as w0 from public.shopify_orders_waiting(:'org') where store_id = :'shop' \gset
+select public.transition_order(:'o1', 'cancelled', 'customer_cancelled');
+select tests.eq((select waiting from public.shopify_orders_waiting(:'org') where store_id = :'shop'), :w0 + 1, 'Settings counts the cancellation as waiting');
+reset role;
+set local role service_role;
+select c::text as c1 from (select public.claim_shopify_cancel(:'shop') c) x \gset
+select tests.eq((:'c1'::jsonb ->> 'shopify_order_id') || ' ' || (:'c1'::jsonb ->> 'external_order_id'), 'gid://shopify/Order/1 ' || :'e1', 'the cancelled order is taken');
+select tests.eq(public.claim_shopify_cancel(:'shop') is null, true, 'a second caller does not get it');
+select tests.eq(public.claim_shopify_cancel(:'shop', null, true) is null, true, 'not even by force while it is being cancelled');
+select public.finish_shopify_cancel(:'e1', 'timeout');
+select tests.eq((select cancel_status || ' ' || cancel_error from public.shopify_order_pushes where external_order_id = :'e1'), 'none timeout', 'a failure stays to do, with its cause');
+reset role;
+update public.shopify_order_pushes set cancel_next_at = now() where external_order_id = :'e1';
+set local role service_role;
+select tests.eq(public.claim_shopify_cancel(:'shop', null, false, array[:'e1']::uuid[]) is null, true, 'an order already tried in this run is skipped');
+select tests.eq(public.claim_shopify_cancel(:'shop', :'e1') is not null, true, 'and is taken again when due');
+select public.finish_shopify_cancel(:'e1', '');
+reset role;
+update public.shopify_order_pushes set cancel_next_at = now() - interval '1 day', updated_at = now() - interval '1 day' where external_order_id = :'e1';
+set local role service_role;
+select tests.eq(public.claim_shopify_cancel(:'shop', :'e1', true) is null, true, 'once done it is never cancelled again');
+
+-- Cancelled before Shopify received it: it is not sent at all.
+reset role;
+update public.orders set status = 'cancelled' where external_id in ('form:dddddddddddddddd1', 'form:dddddddddddddddd2');
+update public.shopify_order_pushes set attempts = 1, updated_at = now() where external_order_id = :'x2';
+set local role service_role;
+select tests.eq(public.claim_shopify_push(:'x1', true) is null, true, 'a cancelled order is not sent');
+select tests.eq(public.claim_shopify_cancel(:'shop', :'x1') is null, true, 'and there is nothing to cancel');
+select tests.eq((select status || ' ' || cancel_status from public.shopify_order_pushes where external_order_id = :'x1'), 'skipped done', 'it is closed');
+
+-- Cancelled while it is on its way: wait for Shopify's answer, then cancel.
+select tests.eq(public.claim_shopify_cancel(:'shop', :'x2') is null, true, 'an order on its way is left alone');
+select public.finish_shopify_push(:'x2', 'gid://shopify/Order/2', '#1002', null);
+select tests.eq(public.claim_shopify_cancel(:'shop', :'x2') ->> 'shopify_order_id', 'gid://shopify/Order/2', 'and cancelled as soon as Shopify has it');
+select public.report_system_event(:'org', 'shopify_cancel', 'Cancelled here but not in Shopify');
+
 -- Reading ------------------------------------------------------------------------
 reset role;
 set local role authenticated;

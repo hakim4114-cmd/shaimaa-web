@@ -1,7 +1,7 @@
 import "server-only";
 import { reportSystemEvent } from "@/lib/data/system-events";
 import type { createSupabaseAdminClient } from "@/lib/supabase/admin";
-import { createOrder, findOrder, type ShopifyApp } from "./shopify-api";
+import { cancelOrder, createOrder, findOrder, orderState, type ShopifyApp } from "./shopify-api";
 import { orderCreateVariables } from "./shopify-form";
 
 type Admin = NonNullable<ReturnType<typeof createSupabaseAdminClient>>;
@@ -13,7 +13,7 @@ export async function loadShopifyApp(admin: Admin, storeId: string): Promise<Sho
 }
 
 /** Creates one saved order in Shopify. Never throws: the order is already safe here, and a failure is sent again later. */
-export async function pushOrder(admin: Admin, app: ShopifyApp, organizationId: string, externalOrderId: string, force = false): Promise<boolean> {
+export async function pushOrder(admin: Admin, app: ShopifyApp, organizationId: string, storeId: string, externalOrderId: string, force = false): Promise<boolean> {
   const { data } = await admin.rpc("claim_shopify_push", { p_external_order_id: externalOrderId, p_force: force });
   const claimed = data as unknown as Claimed | null;
   if (!claimed) return false;
@@ -21,6 +21,8 @@ export async function pushOrder(admin: Admin, app: ShopifyApp, organizationId: s
     const existing = claimed.attempts > 1 ? await findOrder(app, claimed.order.external_id) : null;
     const created = existing ?? (await createOrder(app, orderCreateVariables(claimed.order, claimed.number, app.sendsStock)));
     await admin.rpc("finish_shopify_push", { p_external_order_id: externalOrderId, p_shopify_order_id: created.id, p_shopify_number: created.name, p_error: "" });
+    // Cancelled here while it was on its way.
+    await cancelInShopify(admin, app, organizationId, storeId, { only: externalOrderId });
     return true;
   } catch (error) {
     const message = error instanceof Error ? error.message : "unknown error";
@@ -36,7 +38,51 @@ export async function pushWaiting(admin: Admin, app: ShopifyApp, organizationId:
   if (!force) query = query.lte("next_attempt_at", new Date().toISOString());
   const { data } = await query.order("created_at").limit(limit);
   let sent = 0;
-  for (const row of data ?? []) if (await pushOrder(admin, app, organizationId, row.external_order_id, force)) sent++;
+  for (const row of data ?? []) if (await pushOrder(admin, app, organizationId, storeId, row.external_order_id, force)) sent++;
   const { count } = await admin.from("shopify_order_pushes").select("external_order_id", { count: "exact", head: true }).eq("store_id", storeId).eq("status", "pending");
   return { sent, left: count ?? 0 };
+}
+
+type ClaimedCancel = { external_order_id: string; external_id: string; shopify_order_id: string | null; shopify_number: string | null; order_id: string; number: string };
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Cancels in Shopify the orders cancelled here. Never throws. Shopify is asked for the order's state first and
+ * after, so an order is cancelled, and its pieces given back, once; a failure goes to Problems and is tried again.
+ */
+export async function cancelInShopify(
+  admin: Admin,
+  app: ShopifyApp,
+  organizationId: string,
+  storeId: string,
+  { only, force = false, limit = 5, waitMs = 1500 }: { only?: string; force?: boolean; limit?: number; waitMs?: number } = {}
+): Promise<{ done: number; failed: number }> {
+  const tried: string[] = [];
+  let done = 0;
+  for (let i = 0; i < limit; i++) {
+    const { data } = await admin.rpc("claim_shopify_cancel", { p_store_id: storeId, p_external_order_id: only, p_force: force, p_skip: tried });
+    const claimed = data as unknown as ClaimedCancel | null;
+    if (!claimed) break;
+    tried.push(claimed.external_order_id);
+    try {
+      const id = claimed.shopify_order_id ?? (await findOrder(app, claimed.external_id))?.id;
+      if (id && (await orderState(app, id)) === "open") {
+        await cancelOrder(app, id, `Merchant OS ${claimed.number}`);
+        // Shopify cancels in the background: "accepted" is not "cancelled".
+        let state = await orderState(app, id);
+        for (let check = 0; state === "open" && check < 5; check++) {
+          await pause(waitMs);
+          state = await orderState(app, id);
+        }
+        if (state === "open") throw new Error("Shopify accepted the cancellation but the order is still open");
+      }
+      await admin.rpc("finish_shopify_cancel", { p_external_order_id: claimed.external_order_id, p_error: "" });
+      done++;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "unknown error";
+      await admin.rpc("finish_shopify_cancel", { p_external_order_id: claimed.external_order_id, p_error: message });
+      await reportSystemEvent(admin, organizationId, "shopify_cancel", `Cancelled here but not in Shopify ${claimed.shopify_number ?? ""}: ${message}`, {}, claimed.order_id);
+    }
+  }
+  return { done, failed: tried.length - done };
 }

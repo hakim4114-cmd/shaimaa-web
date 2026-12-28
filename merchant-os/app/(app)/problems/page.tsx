@@ -16,7 +16,7 @@ export async function generateMetadata() {
   return { title: t.problems.title };
 }
 
-type Source = "sendit_webhook" | "store_webhook" | "auto_ship" | "sendit_api" | "other";
+type Source = "sendit_webhook" | "store_webhook" | "auto_ship" | "sendit_api" | "shopify_cancel" | "other";
 
 export default async function ProblemsPage() {
   const { t, locale } = await getI18n();

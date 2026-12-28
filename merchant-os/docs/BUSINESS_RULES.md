@@ -193,6 +193,15 @@ Rules marked **[DB]** are enforced by `20261228000300_shopify_order_form.sql` an
 - At most 3 orders per phone number and 20 per connection in an hour **[DB]**. A blocked customer stays in the inbox and is not sent to Shopify **[DB]**.
 - App keys are managed by owner/admin and readable only by the server; they are only ever sent to the shop address saved with them **[DB]**.
 
+### Orders cancelled here (1.28.0)
+
+Rules marked **[DB]** are enforced by `20261228000500_shopify_cancel.sql` and covered by `supabase/tests/95b_shopify_form.test.sql`.
+
+- An order from the form cancelled in Merchant OS is cancelled in Shopify once **[DB]**. Shopify is asked for the order's state before and after; an order already cancelled or deleted there counts as done.
+- Its pieces go back once. When Merchant OS sends the stock, Shopify is told not to restock: the next figure already includes them.
+- An order cancelled before it was sent is never sent **[DB]**; one cancelled on its way is cancelled as soon as Shopify has it **[DB]**.
+- A failure goes to Problems with its order, and stays to do until it succeeds **[DB]**. The other direction does not exist: cancelling in Shopify changes nothing here.
+
 ### Products, prices and stock sent to Shopify (1.27.0)
 
 Rules marked **[DB]** are enforced by `20261228000400_shopify_products.sql` and covered by `supabase/tests/95c_shopify_products.test.sql`.

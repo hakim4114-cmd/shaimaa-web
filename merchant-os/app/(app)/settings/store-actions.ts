@@ -9,7 +9,7 @@ import { connectablePlatforms } from "@/lib/integrations/platforms";
 import { checkShopifyApp, productScopes, ShopifyError } from "@/lib/integrations/shopify-api";
 import { shopDomainPattern } from "@/lib/integrations/shopify-form";
 import { syncProducts } from "@/lib/integrations/shopify-products";
-import { loadShopifyApp, pushWaiting } from "@/lib/integrations/shopify-push";
+import { cancelInShopify, loadShopifyApp, pushWaiting } from "@/lib/integrations/shopify-push";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 
 const createSchema = z.object({
@@ -92,7 +92,7 @@ export async function connectShopifyForm(input: unknown): Promise<{ ok?: true; m
   return { ok: true };
 }
 
-/** Sends the orders that are saved here but not in Shopify yet. */
+/** Sends the orders that are saved here but not in Shopify yet, and the cancellations Shopify did not take. */
 export async function resendToShopify(storeId: string): Promise<{ sent?: number; left?: number; error?: AppErrorCode }> {
   if (!z.string().uuid().safeParse(storeId).success) return { error: "NOT_FOUND" };
   const { supabase, organizationId, can } = await requireOrganization();
@@ -103,8 +103,9 @@ export async function resendToShopify(storeId: string): Promise<{ sent?: number;
   const app = store ? await loadShopifyApp(admin, storeId) : null;
   if (!app) return { error: "NOT_FOUND" };
   const result = await pushWaiting(admin, app, organizationId, storeId, { limit: 5, force: true });
+  const cancels = await cancelInShopify(admin, app, organizationId, storeId, { force: true });
   revalidatePath("/settings");
-  return result;
+  return { sent: result.sent + cancels.done, left: result.left + cancels.failed };
 }
 
 /** Turns the sending of products, prices and stock to Shopify on or off. */
