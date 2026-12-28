@@ -1,7 +1,7 @@
 import { after, NextResponse, type NextRequest } from "next/server";
 import { reportSystemEvent } from "@/lib/data/system-events";
 import { fetchVariant } from "@/lib/integrations/shopify-api";
-import { clientHash, parseFormOrder, toStoreOrder, verifyProxySignature, type ShopifyVariant } from "@/lib/integrations/shopify-form";
+import { parseFormOrder, toStoreOrder, verifyProxySignature, type ShopifyVariant } from "@/lib/integrations/shopify-form";
 import { loadShopifyApp, pushOrder, pushWaiting } from "@/lib/integrations/shopify-push";
 import { syncProductsSoon } from "@/lib/integrations/shopify-products";
 import type { Json } from "@/lib/supabase/database.types";
@@ -56,8 +56,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     variant = null;
   }
 
-  const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "";
-  const order = toStoreOrder(parsed.order, variant, clientHash(ip, app.clientSecret));
+  // Every form reaches us from Shopify's servers, so there is no limit per connection: it would count all shoppers as one.
+  const order = toStoreOrder(parsed.order, variant);
   const { data, error } = await admin.rpc("place_storefront_order", { p_store_id: storeId, p_order: order as unknown as Json });
   if (error) {
     if (/TOO_MANY_ORDERS/.test(error.message)) return refuse("too_many");

@@ -190,7 +190,9 @@ Rules marked **[DB]** are enforced by `20261228000300_shopify_order_form.sql` an
 - The order is saved in Merchant OS before the shopper is told it arrived; Shopify receives it afterwards. A failure there never loses the order: it stays `pending` and is sent again **[DB]**.
 - One form makes one order, whatever the number of taps or retries **[DB]**. Before a second attempt the server looks in Shopify for the first one.
 - The price and SKU come from Shopify, never from the browser. If Shopify does not answer, the catalog price of the SKU applies **[DB]**. Delivery is inside the price: no fee is added.
-- At most 3 orders per phone number and 20 per connection in an hour **[DB]**. A blocked customer stays in the inbox and is not sent to Shopify **[DB]**.
+- At most 3 orders per phone number in an hour **[DB]**. There is no limit per connection since 1.28.2: every form arrives from Shopify's servers, so it would count all shoppers as one.
+- The parcel carries the name typed on the order; the customer card keeps the name it already had. Another open order of the last 24 hours with the same phone and item is named in the internal note as a probable duplicate; both are kept **[DB]** (`20261228000600_form_name_duplicate.sql`, `supabase/tests/95d_form_name_duplicate.test.sql`).
+- A blocked customer stays in the inbox and is not sent to Shopify **[DB]**.
 - App keys are managed by owner/admin and readable only by the server; they are only ever sent to the shop address saved with them **[DB]**.
 
 ### Orders cancelled here (1.28.0)
