@@ -73,6 +73,9 @@ export const appErrorCodes = [
   "SECRET_TOO_SHORT",
   "NOT_RETRYABLE",
   "KEYS_INCOMPLETE",
+  "SHOPIFY_FORM_INCOMPLETE",
+  "SHOPIFY_AUTH_FAILED",
+  "SHOPIFY_UNAVAILABLE",
   "UNKNOWN"
 ] as const;
 

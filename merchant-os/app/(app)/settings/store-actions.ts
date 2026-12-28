@@ -5,7 +5,11 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireOrganization } from "@/lib/data/context";
 import { mapDatabaseError, type AppErrorCode } from "@/lib/data/errors";
-import { connectablePlatforms } from "@/lib/integrations/stores";
+import { connectablePlatforms } from "@/lib/integrations/platforms";
+import { checkShopifyApp, ShopifyError } from "@/lib/integrations/shopify-api";
+import { shopDomainPattern } from "@/lib/integrations/shopify-form";
+import { loadShopifyApp, pushWaiting } from "@/lib/integrations/shopify-push";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 
 const createSchema = z.object({
   name: z.string().trim().min(1).max(120),
@@ -57,4 +61,47 @@ export async function setStoreActive(storeId: string, active: boolean): Promise<
   if (!count) return { error: "NOT_FOUND" };
   revalidatePath("/settings");
   return { ok: true };
+}
+
+const formSchema = z.object({
+  storeId: z.string().uuid(),
+  shopDomain: z.string().trim().toLowerCase().max(200).transform((v) => v.replace(/^https?:\/\//, "").replace(/\/.*$/, "")).pipe(z.string().regex(shopDomainPattern)),
+  clientId: z.string().trim().min(16).max(200),
+  clientSecret: z.string().trim().min(16).max(200)
+});
+
+/** Connects the product page order form: the keys are tried with Shopify before they are saved. */
+export async function connectShopifyForm(input: unknown): Promise<{ ok?: true; missing?: string[]; error?: AppErrorCode }> {
+  const parsed = formSchema.safeParse(input);
+  if (!parsed.success) return { error: "SHOPIFY_FORM_INCOMPLETE" };
+  const { storeId, ...app } = parsed.data;
+  const { supabase, organizationId, can } = await requireOrganization();
+  if (!can.overrideBlocklist) return { error: "FORBIDDEN" };
+  const { data: store } = await supabase.from("stores").select("id").eq("organization_id", organizationId).eq("id", storeId).eq("platform", "shopify").maybeSingle();
+  if (!store) return { error: "NOT_FOUND" };
+  try {
+    const { missing } = await checkShopifyApp(app);
+    if (missing.length) return { missing };
+  } catch (error) {
+    return { error: error instanceof ShopifyError && error.kind === "unavailable" ? "SHOPIFY_UNAVAILABLE" : "SHOPIFY_AUTH_FAILED" };
+  }
+  const { error } = await supabase.rpc("set_shopify_app", { p_store_id: storeId, p_shop_domain: app.shopDomain, p_client_id: app.clientId, p_client_secret: app.clientSecret });
+  if (error) return { error: mapDatabaseError(error) };
+  revalidatePath("/settings");
+  return { ok: true };
+}
+
+/** Sends the orders that are saved here but not in Shopify yet. */
+export async function resendToShopify(storeId: string): Promise<{ sent?: number; left?: number; error?: AppErrorCode }> {
+  if (!z.string().uuid().safeParse(storeId).success) return { error: "NOT_FOUND" };
+  const { supabase, organizationId, can } = await requireOrganization();
+  if (!can.overrideBlocklist) return { error: "FORBIDDEN" };
+  const { data: store } = await supabase.from("stores").select("id").eq("organization_id", organizationId).eq("id", storeId).maybeSingle();
+  const admin = createSupabaseAdminClient();
+  if (!admin) return { error: "SERVICE_KEY_MISSING" };
+  const app = store ? await loadShopifyApp(admin, storeId) : null;
+  if (!app) return { error: "NOT_FOUND" };
+  const result = await pushWaiting(admin, app, organizationId, storeId, { limit: 5, force: true });
+  revalidatePath("/settings");
+  return result;
 }

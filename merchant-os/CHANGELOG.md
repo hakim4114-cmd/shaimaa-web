@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.26.0 — Order form on the Shopify product page (2026-12-28)
+
+### Added
+- The customer orders from the product page, without checkout and without a new page. Shopify forwards the form to Merchant OS (app proxy), which saves the order, then creates it in Shopify as unpaid, to collect on delivery (migration `20261228000300_shopify_order_form`).
+- If Shopify is down the order is kept and sent again with the next order, or from Settings → Online stores → "Send the waiting orders". A double tap, a retry, or Shopify's own webhook never creates a second order.
+- Limits per hour: 3 orders per phone number, 20 per connection.
+- Settings → Online stores → "Order form on the product page": address to paste in Shopify, app keys (checked with Shopify before they are saved, kept server side only).
+
 ## 1.25.0 — Claude can add products and adjust stock (2026-12-28)
 
 ### Added

@@ -105,6 +105,15 @@ A merchant connects a store in **Settings → Online stores**. Each connection h
 | Custom site | POST JSON (below). We generate the secret. | `X-Merchant-Signature`, hex (base64 also accepted) | — |
 | YouCan | **Not available yet.** YouCan delivers order webhooks only to a registered YouCan app (OAuth client, Partner account); the signature (`X-YOUCAN-SIGNATURE`, hex HMAC-SHA256) uses that app's client secret, and the `order.created` payload is trimmed, so items and address must be fetched with the API (`docs.youcan.shop/store-admin/resthooks/overview`). Needs a partner app, an OAuth install flow and per-store tokens. | | |
 
+### Order form on the Shopify product page (1.26.0)
+
+Theme → `POST /apps/cod/order` on the shop's own domain → Shopify app proxy → `/api/webhooks/shopify-form/{storeId}/order` → `place_storefront_order` → Admin GraphQL `orderCreate`.
+
+- App: made by the merchant in Shopify's Dev Dashboard, same organization as the store. Scopes `write_orders`, `read_products`, `write_app_proxy`. App proxy: URL from Settings, prefix `apps`, subpath `cod`.
+- Incoming calls: hex HMAC-SHA256 of the sorted query parameters with the client secret (`signature`), at most 5 minutes old. This proves the store, not the visitor, hence the limits per phone and per connection.
+- Outgoing calls: client credentials grant, 24-hour token kept in memory. The order carries the attribute `merchant_os_ref`; the `orders/create` webhook reads it, so the same order is never imported twice.
+- Body (JSON): `key` (one per form), `variant`, `sku`, `title`, `quantity`, `name`, `phone`, `city`, `address`, `website` (trap, must be empty). Answer: `{ ok: true }` or `{ ok: false, error }` with `fields`, `sold_out`, `too_many`, `invalid` or `unavailable`, status 200 because Shopify may replace the body of an error status.
+
 Mapping notes: Shopify lines use `price` (before discounts) and `total_discounts`; shipping from `total_shipping_price_set`, else the sum of `shipping_lines`; `financial_status = paid` means nothing to collect. WooCommerce lines use `subtotal / quantity` and `discount_total`; an order is prepaid only when it is not `cod` and has `date_paid`. Phone numbers are converted to E.164 when they are Moroccan; otherwise kept as typed and flagged `invalid_phone`.
 
 Custom site format (amounts in MAD, decimals allowed):

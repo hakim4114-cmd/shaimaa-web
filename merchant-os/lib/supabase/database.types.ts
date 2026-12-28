@@ -2103,6 +2103,102 @@ export type Database = {
           },
         ]
       }
+      shopify_apps: {
+        Row: {
+          client_id: string
+          client_secret: string
+          shop_domain: string
+          store_id: string
+          updated_at: string
+        }
+        Insert: {
+          client_id: string
+          client_secret: string
+          shop_domain: string
+          store_id: string
+          updated_at?: string
+        }
+        Update: {
+          client_id?: string
+          client_secret?: string
+          shop_domain?: string
+          store_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "shopify_apps_store_id_fkey"
+            columns: ["store_id"]
+            isOneToOne: true
+            referencedRelation: "stores"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      shopify_order_pushes: {
+        Row: {
+          attempts: number
+          created_at: string
+          external_order_id: string
+          last_error: string
+          next_attempt_at: string
+          organization_id: string
+          shopify_number: string | null
+          shopify_order_id: string | null
+          status: string
+          store_id: string
+          updated_at: string
+        }
+        Insert: {
+          attempts?: number
+          created_at?: string
+          external_order_id: string
+          last_error?: string
+          next_attempt_at?: string
+          organization_id: string
+          shopify_number?: string | null
+          shopify_order_id?: string | null
+          status?: string
+          store_id: string
+          updated_at?: string
+        }
+        Update: {
+          attempts?: number
+          created_at?: string
+          external_order_id?: string
+          last_error?: string
+          next_attempt_at?: string
+          organization_id?: string
+          shopify_number?: string | null
+          shopify_order_id?: string | null
+          status?: string
+          store_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "shopify_order_pushes_external_order_id_fkey"
+            columns: ["external_order_id"]
+            isOneToOne: true
+            referencedRelation: "external_orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "shopify_order_pushes_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "shopify_order_pushes_store_id_fkey"
+            columns: ["store_id"]
+            isOneToOne: false
+            referencedRelation: "stores"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       store_secrets: {
         Row: {
           secret: string
@@ -2138,6 +2234,7 @@ export type Database = {
           name: string
           organization_id: string
           platform: Database["public"]["Enums"]["store_platform"]
+          shop_domain: string | null
           updated_at: string
           url: string | null
         }
@@ -2149,6 +2246,7 @@ export type Database = {
           name: string
           organization_id: string
           platform?: Database["public"]["Enums"]["store_platform"]
+          shop_domain?: string | null
           updated_at?: string
           url?: string | null
         }
@@ -2160,6 +2258,7 @@ export type Database = {
           name?: string
           organization_id?: string
           platform?: Database["public"]["Enums"]["store_platform"]
+          shop_domain?: string | null
           updated_at?: string
           url?: string | null
         }
@@ -2235,6 +2334,32 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      claim_shopify_push: {
+        Args: { p_external_order_id: string; p_force?: boolean }
+        Returns: Json
+      }
+      finish_shopify_push: {
+        Args: {
+          p_error: string
+          p_external_order_id: string
+          p_shopify_number: string
+          p_shopify_order_id: string
+        }
+        Returns: undefined
+      }
+      place_storefront_order: {
+        Args: { p_order: Json; p_store_id: string }
+        Returns: Json
+      }
+      set_shopify_app: {
+        Args: {
+          p_client_id: string
+          p_client_secret: string
+          p_shop_domain: string
+          p_store_id: string
+        }
+        Returns: undefined
+      }
       campaign_loss_status: {
         Args: { p_organization_id: string }
         Returns: { campaign_id: string; name: string; profit_cents: number; loss_cap_cents: number; over_cap: boolean; missing_cost_items: number }[]
