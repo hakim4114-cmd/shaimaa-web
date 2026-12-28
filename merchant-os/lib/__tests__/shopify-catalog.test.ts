@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CatalogMismatch, createInputs, goneRows, matchVariants, newProductInput, productHandle, sentRows, skuQuery, updateInputs, type CatalogProduct, type CatalogVariant, type ShopifyProduct } from "@/lib/integrations/shopify-catalog";
+import { CatalogMismatch, createInputs, goneRows, matchVariants, newProductInput, sentRows, skuQuery, updateInputs, type CatalogProduct, type CatalogVariant, type ShopifyProduct } from "@/lib/integrations/shopify-catalog";
 
 const variant = (over: Partial<CatalogVariant> = {}): CatalogVariant => ({
   variant_id: "v1", sku: "WAL-BRN", title: "بني", option_values: { اللون: "بني" }, price_cents: 14950, live: true, quantity: 3, shopify_variant_id: null, inventory_item_id: null, ...over
@@ -32,7 +32,6 @@ describe("new product", () => {
   it("names the variant whose option is missing", () => {
     expect(() => newProductInput(product({ variants: [variant({ option_values: {} })] }), "loc")).toThrow(/WAL-BRN/);
   });
-  it("keeps the same address at every attempt", () => expect(productHandle(product().product_id)).toBe("p-c3028f2e879f4a0d"));
 });
 
 describe("product already in Shopify", () => {

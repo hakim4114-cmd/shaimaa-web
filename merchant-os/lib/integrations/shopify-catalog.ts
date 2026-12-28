@@ -34,9 +34,6 @@ const money = (cents: number) => (cents / 100).toFixed(2);
 const same = (a: string | null, b: string | null) => (a ?? "").trim().toLowerCase() === (b ?? "").trim().toLowerCase();
 const escapeHtml = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-/** Shopify product address, the same at every attempt, so a lost answer never makes a second product. */
-export const productHandle = (productId: string) => `p-${productId.replace(/-/g, "").slice(0, 16)}`;
-
 /** One value per option, in the order of the product's options. */
 function valuesOf(product: CatalogProduct, variant: CatalogVariant): { name: string; value: string }[] {
   if (product.options.length === 0) {
@@ -141,3 +138,6 @@ export const goneRows = (product: CatalogProduct, done: { variant_id: string }[]
 
 /** Search for the SKUs of a product (Shopify's search syntax). */
 export const skuQuery = (variants: CatalogVariant[]) => variants.map((v) => `sku:"${v.sku.replace(/["\\]/g, "")}"`).join(" OR ");
+
+/** Whether a Shopify product carries one of our SKUs. */
+export const holdsSku = (product: CatalogProduct, shopify: ShopifyProduct) => shopify.variants.nodes.some((node) => product.variants.some((v) => same(node.sku, v.sku)));

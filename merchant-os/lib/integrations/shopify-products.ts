@@ -5,7 +5,8 @@ import { reportSystemEvent } from "@/lib/data/system-events";
 import type { Json } from "@/lib/supabase/database.types";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { accepted, graphql, type ShopifyApp } from "./shopify-api";
-import { createInputs, goneRows, matchVariants, newProductInput, productHandle, sentRows, skuQuery, updateInputs, CatalogMismatch, type CatalogProduct, type ShopifyProduct } from "./shopify-catalog";
+import { createInputs, goneRows, holdsSku, matchVariants, newProductInput, sentRows, skuQuery, updateInputs, CatalogMismatch, type CatalogProduct, type ShopifyProduct } from "./shopify-catalog";
+import { numberedHandle, readableHandle } from "./shopify-handle";
 import { cancelInShopify, loadShopifyApp } from "./shopify-push";
 
 // Products, prices and stock: Merchant OS → Shopify. The database says what
@@ -46,11 +47,27 @@ async function findProduct(app: ShopifyApp, product: CatalogProduct): Promise<Sh
   return ids[0] ? byId(ids[0]) : null;
 }
 
-async function createProduct(app: ShopifyApp, product: CatalogProduct, locationId: string): Promise<ShopifyProduct> {
+/**
+ * A free address for a new product, or the product itself when an earlier attempt made it and its answer was lost.
+ * Read by address, which is exact at once; the SKU search can lag behind a product just made.
+ */
+async function freeHandle(app: ShopifyApp, product: CatalogProduct): Promise<{ handle: string } | { made: ShopifyProduct }> {
+  const base = readableHandle(product);
+  for (let attempt = 1; attempt <= 20; attempt++) {
+    const handle = numberedHandle(base, attempt);
+    const { productByIdentifier } = await graphql<{ productByIdentifier: ShopifyProduct | null }>(app, `query($handle: String!) { productByIdentifier(identifier: { handle: $handle }) { ${productFields} } }`, { handle }, timeout);
+    if (!productByIdentifier) return { handle };
+    if (holdsSku(product, productByIdentifier)) return { made: productByIdentifier };
+  }
+  throw new CatalogMismatch(`no free address for "${base}"`);
+}
+
+async function createProduct(app: ShopifyApp, product: CatalogProduct, handle: string, locationId: string): Promise<ShopifyProduct> {
+  // No identifier: with one, productSet would overwrite the product that holds this address.
   const { productSet } = await graphql<{ productSet: UserErrors & { product: ShopifyProduct | null } }>(
     app,
-    `mutation($input: ProductSetInput!, $identifier: ProductSetIdentifiers) { productSet(input: $input, identifier: $identifier, synchronous: true) { product { ${productFields} } userErrors { field message } } }`,
-    { input: { ...newProductInput(product, locationId), handle: productHandle(product.product_id) }, identifier: { handle: productHandle(product.product_id) } },
+    `mutation($input: ProductSetInput!) { productSet(input: $input, synchronous: true) { product { ${productFields} } userErrors { field message } } }`,
+    { input: { ...newProductInput(product, locationId), handle } },
     30_000
   );
   accepted(productSet);
@@ -120,13 +137,19 @@ export async function syncProducts(admin: Admin, app: ShopifyApp, organizationId
       admin.rpc("finish_shopify_product", { p_store_id: storeId, p_product_id: product.product_id, p_shopify_product_id: shopifyId, p_variants: rows as unknown as Json, p_error: error });
     try {
       locationId ??= await onlineLocation(app);
-      const existing = await findProduct(app, product);
+      let existing = await findProduct(app, product);
+      let handle = "";
+      if (!existing && product.variants.some((v) => v.live)) {
+        const place = await freeHandle(app, product);
+        if ("made" in place) existing = place.made;
+        else handle = place.handle;
+      }
       let pairs: Awaited<ReturnType<typeof updateProduct>> = [];
       if (existing) {
         shopifyId = existing.id;
         pairs = await updateProduct(app, product, existing, locationId);
-      } else if (product.variants.some((v) => v.live)) {
-        const created = await createProduct(app, product, locationId);
+      } else if (handle) {
+        const created = await createProduct(app, product, handle, locationId);
         shopifyId = created.id;
         pairs = matchVariants({ ...product, variants: product.variants.map((v) => ({ ...v, shopify_variant_id: null })) }, created).found;
         await addToOnlineStore(app, created.id).catch((error: unknown) =>

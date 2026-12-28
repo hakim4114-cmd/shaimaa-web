@@ -71,6 +71,15 @@ describe("the order", () => {
     expect(back(`form:${form.key}`)).toMatchObject({ order: { external_id: `form:${form.key}` } });
     expect(back("anything")).toMatchObject({ order: { external_id: "99" } });
   });
+  it("carries two black pieces whole, from the form to Shopify", () => {
+    const sent = parseFormOrder({ ...form, variant: "51888327459073", sku: "TST-WAL-BLK", title: "محفظة - أسود", quantity: 2 });
+    if ("error" in sent) throw new Error("refused");
+    const stored = toStoreOrder(sent.order, { sku: "TST-WAL-BLK", title: "محفظة - أسود", priceCents: 20000, available: true }, "c");
+    expect(stored.items).toEqual([{ sku: "TST-WAL-BLK", title: "محفظة - أسود", quantity: 2, unit_price_cents: 20000, variant_id: "51888327459073" }]);
+    const { order } = orderCreateVariables(stored, "MO-000006", true);
+    // No price here: Shopify applies the variant's own.
+    expect(order.lineItems).toEqual([{ variantId: "gid://shopify/ProductVariant/51888327459073", quantity: 2 }]);
+  });
   it("does not keep the IP address", () => {
     expect(clientHash("105.1.2.3", secret)).toMatch(/^[0-9a-f]{24}$/);
     expect(clientHash("", secret)).toBe("");
