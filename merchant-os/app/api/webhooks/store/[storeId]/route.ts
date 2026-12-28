@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { isWooPing, parseStoreDelivery, signatureHeader, verifyStoreSignature, type StorePlatform } from "@/lib/integrations/stores";
+import { isWooPing, parseStoreDelivery, signatureHeader, verifyStoreSignature } from "@/lib/integrations/stores";
+import type { StorePlatform } from "@/lib/integrations/platforms";
 import type { Json } from "@/lib/supabase/database.types";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { reportSystemEvent } from "@/lib/data/system-events";

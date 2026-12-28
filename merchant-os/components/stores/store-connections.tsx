@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Copy, Pause, Play, Plus, RefreshCw } from "lucide-react";
+import { Pause, Play, Plus, RefreshCw } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { createStoreConnection, renewStoreSecret, setStoreActive } from "@/app/(app)/settings/store-actions";
@@ -11,29 +11,12 @@ import { Input, NativeSelect } from "@/components/ui/input";
 import type { AppErrorCode } from "@/lib/data/errors";
 import { formatDateTime } from "@/lib/datetime";
 import { useI18n } from "@/lib/i18n/provider";
-import { connectablePlatforms, type StorePlatform } from "@/lib/integrations/stores";
+import { connectablePlatforms, type StorePlatform } from "@/lib/integrations/platforms";
+import { CopyField } from "./copy-field";
+import { ShopifyFormSettings } from "./shopify-form-settings";
 
-export type StoreRow = { id: string; name: string; platform: StorePlatform; active: boolean; lastOrderAt: string | null };
+export type StoreRow = { id: string; name: string; platform: StorePlatform; active: boolean; lastOrderAt: string | null; shopDomain: string | null; waiting: number };
 type Connectable = (typeof connectablePlatforms)[number];
-
-function CopyField({ value, label }: { value: string; label: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <div className="flex items-center gap-2">
-      <code dir="ltr" className="min-w-0 flex-1 truncate rounded bg-surface px-2 py-1.5 text-xs ring-1 ring-border">
-        {value}
-      </code>
-      <Button
-        variant="secondary"
-        size="icon-sm"
-        aria-label={label}
-        onClick={() => void navigator.clipboard.writeText(value).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); })}
-      >
-        {copied ? <Check /> : <Copy />}
-      </Button>
-    </div>
-  );
-}
 
 export function StoreConnections({ stores, origin }: { stores: StoreRow[]; origin: string }) {
   const { t, locale } = useI18n();
@@ -131,6 +114,7 @@ export function StoreConnections({ stores, origin }: { stores: StoreRow[]; origi
                   <RefreshCw /> {ts.renewSecret}
                 </Button>
               </div>
+              {store.platform === "shopify" ? <ShopifyFormSettings storeId={store.id} shopDomain={store.shopDomain} waiting={store.waiting} origin={origin} /> : null}
             </li>
           ))}
         </ul>

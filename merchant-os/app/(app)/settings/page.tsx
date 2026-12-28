@@ -27,14 +27,15 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const ts = t.shipping;
   const { supabase, organizationId, can } = await requireOrganization();
   if (!can.overrideBlocklist) redirect("/");
-  const [provider, cities, fees, tokens, stores, org, ozon] = await Promise.all([
+  const [provider, cities, fees, tokens, stores, org, ozon, waiting] = await Promise.all([
     getSenditProvider(supabase, organizationId),
     listCities(supabase),
     defaultShippingFees(supabase, organizationId),
     supabase.from("assistant_tokens").select("id, name, created_at, last_used_at").eq("organization_id", organizationId).order("created_at", { ascending: false }),
-    supabase.from("stores").select("id, name, platform, is_active, last_order_at").eq("organization_id", organizationId).order("created_at"),
+    supabase.from("stores").select("id, name, platform, is_active, last_order_at, shop_domain").eq("organization_id", organizationId).order("created_at"),
     supabase.from("organizations").select("delivery_included").eq("id", organizationId).maybeSingle(),
-    getOzonProvider(supabase, organizationId)
+    getOzonProvider(supabase, organizationId),
+    supabase.from("shopify_order_pushes").select("store_id").eq("organization_id", organizationId).eq("status", "pending").limit(200)
   ]);
 
   const h = await headers();
@@ -63,7 +64,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         <p className="mb-4 text-sm text-muted-foreground">{t.stores.description}</p>
         <StoreConnections
           origin={origin}
-          stores={storeRows.map((row): StoreRow => ({ id: row.id, name: row.name, platform: row.platform, active: row.is_active, lastOrderAt: row.last_order_at }))}
+          stores={storeRows.map((row): StoreRow => ({ id: row.id, name: row.name, platform: row.platform, active: row.is_active, lastOrderAt: row.last_order_at, shopDomain: row.shop_domain, waiting: (waiting.data ?? []).filter((w) => w.store_id === row.id).length }))}
         />
       </CollapsibleCard>
       <CollapsibleCard

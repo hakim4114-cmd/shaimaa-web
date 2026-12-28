@@ -183,6 +183,16 @@ Rules marked **[DB]** are enforced by `20261118000100_store_connections.sql` and
 - The typed city is matched to the city list (French or Arabic name, or alias); otherwise kept as free text **[DB]**.
 - Signing secrets are readable only by the server; connections and secrets are managed by owner/admin; the inbox is visible to owner, admin and operator **[DB]**.
 
+### Order form on the Shopify product page (1.26.0)
+
+Rules marked **[DB]** are enforced by `20261228000300_shopify_order_form.sql` and covered by `supabase/tests/95b_shopify_form.test.sql`.
+
+- The order is saved in Merchant OS before the shopper is told it arrived; Shopify receives it afterwards. A failure there never loses the order: it stays `pending` and is sent again **[DB]**.
+- One form makes one order, whatever the number of taps or retries **[DB]**. Before a second attempt the server looks in Shopify for the first one.
+- The price and SKU come from Shopify, never from the browser. If Shopify does not answer, the catalog price of the SKU applies **[DB]**. Delivery is inside the price: no fee is added.
+- At most 3 orders per phone number and 20 per connection in an hour **[DB]**. A blocked customer stays in the inbox and is not sent to Shopify **[DB]**.
+- App keys are managed by owner/admin and readable only by the server; they are only ever sent to the shop address saved with them **[DB]**.
+
 ## Carrier scorecard (planned — with shipping, Phase 2)
 
 Carrier choice is decided on the merchant's own measured data, not on carriers' marketing. Per carrier, and per carrier × city, over a chosen period:

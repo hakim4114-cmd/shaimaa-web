@@ -3,11 +3,8 @@
 // Pure functions: no I/O, unit-tested in lib/__tests__/stores.test.ts.
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { normalizeMoroccanPhone } from "@/lib/phone";
-
-export const storePlatforms = ["shopify", "woocommerce", "custom", "youcan"] as const;
-export type StorePlatform = (typeof storePlatforms)[number];
-/** Platforms a merchant can connect today (YouCan needs a partner app first). */
-export const connectablePlatforms = ["shopify", "woocommerce", "custom"] as const satisfies readonly StorePlatform[];
+import type { StorePlatform } from "./platforms";
+import { refAttribute, refPattern } from "./shopify-form";
 
 export type NormalizedStoreOrder = {
   external_id: string;
@@ -75,6 +72,8 @@ function parseShopify(body: Obj, topic: string | null): ParsedDelivery {
   if (topic && topic !== "orders/create") return { kind: "ignore", reason: `topic ${topic}` };
   const id = str(body.id);
   if (!id) return { kind: "invalid", reason: "missing id" };
+  // An order made from our own form comes back with its reference: same id, so it is a known duplicate.
+  const ref = arr(body.note_attributes).map((a) => (str(obj(a).name) === refAttribute ? str(obj(a).value) : "")).find((v) => refPattern.test(v));
   const ship = obj(body.shipping_address);
   const bill = obj(body.billing_address);
   const customer = obj(body.customer);
@@ -85,7 +84,7 @@ function parseShopify(body: Obj, topic: string | null): ParsedDelivery {
   return {
     kind: "order",
     order: {
-      external_id: id,
+      external_id: ref ?? id,
       number: str(body.name) || str(body.order_number),
       currency: str(body.currency) || "MAD",
       paid: str(body.financial_status) === "paid",
