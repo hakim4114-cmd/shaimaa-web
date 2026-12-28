@@ -114,6 +114,10 @@ Theme → `POST /apps/cod/order` on the shop's own domain → Shopify app proxy 
 - Outgoing calls: client credentials grant, 24-hour token kept in memory. The order carries the attribute `merchant_os_ref`; the `orders/create` webhook reads it, so the same order is never imported twice.
 - Body (JSON): `key` (one per form), `variant`, `sku`, `title`, `quantity`, `name`, `phone`, `city`, `address`, `website` (trap, must be empty). Answer: `{ ok: true }` or `{ ok: false, error }` with `fields`, `sold_out`, `too_many`, `invalid` or `unavailable`, status 200 because Shopify may replace the body of an error status.
 
+### Cancelled orders → Shopify (1.28.0)
+
+Same app, no new scope (`write_orders`). `syncProductsSoon()` runs `cancelInShopify` for every connected store: `claim_shopify_cancel` → `order.cancelledAt` → `orderCancel` (`restock` false when Merchant OS sends the stock, `notifyCustomer` false) → `order.cancelledAt` again, because Shopify cancels in the background → `finish_shopify_cancel`.
+
 ### Products, prices and stock → Shopify (1.27.0)
 
 Same app as the order form, with five more scopes: `write_products`, `write_inventory`, `read_locations`, `read_publications`, `write_publications`. New scopes need a new app version and the merchant's approval in the Shopify admin. Settings refuses to turn the sending on while one is missing.

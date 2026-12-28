@@ -36,7 +36,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
     supabase.from("stores").select("id, name, platform, is_active, last_order_at, shop_domain, sync_products").eq("organization_id", organizationId).order("created_at"),
     supabase.from("organizations").select("delivery_included").eq("id", organizationId).maybeSingle(),
     getOzonProvider(supabase, organizationId),
-    supabase.from("shopify_order_pushes").select("store_id").eq("organization_id", organizationId).eq("status", "pending").limit(200)
+    supabase.rpc("shopify_orders_waiting", { p_organization_id: organizationId })
   ]);
 
   const h = await headers();
@@ -68,7 +68,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         <p className="mb-4 text-sm text-muted-foreground">{t.stores.description}</p>
         <StoreConnections
           origin={origin}
-          stores={storeRows.map((row): StoreRow => ({ id: row.id, name: row.name, platform: row.platform, active: row.is_active, lastOrderAt: row.last_order_at, shopDomain: row.shop_domain, waiting: (waiting.data ?? []).filter((w) => w.store_id === row.id).length, products: row.sync_products ? (productSync.get(row.id) ?? { sent: 0, waiting: 0, errors: [] }) : null }))}
+          stores={storeRows.map((row): StoreRow => ({ id: row.id, name: row.name, platform: row.platform, active: row.is_active, lastOrderAt: row.last_order_at, shopDomain: row.shop_domain, waiting: waiting.data?.find((w) => w.store_id === row.id)?.waiting ?? 0, products: row.sync_products ? (productSync.get(row.id) ?? { sent: 0, waiting: 0, errors: [] }) : null }))}
         />
       </CollapsibleCard>
       <CollapsibleCard

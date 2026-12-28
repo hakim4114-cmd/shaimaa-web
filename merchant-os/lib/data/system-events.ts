@@ -3,7 +3,7 @@ import type { Json } from "@/lib/supabase/database.types";
 import type { createSupabaseAdminClient } from "@/lib/supabase/admin";
 
 type Admin = NonNullable<ReturnType<typeof createSupabaseAdminClient>>;
-export type SystemEventSource = "sendit_webhook" | "store_webhook" | "auto_ship" | "sendit_api" | "other";
+export type SystemEventSource = "sendit_webhook" | "store_webhook" | "auto_ship" | "sendit_api" | "shopify_cancel" | "other";
 
 /** Records a background failure for the owner (problems log). Never throws: logging must not break the caller. */
 export async function reportSystemEvent(admin: Admin, organizationId: string, source: SystemEventSource, message: string, details: Record<string, unknown> = {}, orderId?: string) {

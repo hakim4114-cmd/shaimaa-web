@@ -130,3 +130,26 @@ export async function createOrder(app: ShopifyApp, variables: ReturnType<typeof 
   if (!orderCreate.order) throw new ShopifyError(orderCreate.userErrors.map((e) => `${e.field?.join(".") ?? ""} ${e.message}`.trim()).join("; ").slice(0, 400) || "order refused", "rejected");
   return orderCreate.order;
 }
+
+export type CancelState = "gone" | "cancelled" | "open";
+
+/** gone: deleted in Shopify, or never there. */
+export async function orderState(app: ShopifyApp, id: string): Promise<CancelState> {
+  const { order } = await graphql<{ order: { cancelledAt: string | null } | null }>(app, "query($id: ID!) { order(id: $id) { cancelledAt } }", { id }, 8000);
+  return !order ? "gone" : order.cancelledAt ? "cancelled" : "open";
+}
+
+/**
+ * Cancels an unpaid order, without a message to the customer. Shopify gives the pieces back only when it
+ * holds the stock itself; when Merchant OS sends the stock, the figure sent next already includes them.
+ */
+export async function cancelOrder(app: ShopifyApp, id: string, note: string): Promise<void> {
+  type Answer = { orderCancel: { orderCancelUserErrors: { field: string[] | null; message: string }[] } };
+  const { orderCancel } = await graphql<Answer>(
+    app,
+    "mutation($id: ID!, $restock: Boolean!, $note: String) { orderCancel(orderId: $id, reason: OTHER, restock: $restock, notifyCustomer: false, staffNote: $note) { orderCancelUserErrors { field message } } }",
+    { id, restock: !app.sendsStock, note },
+    15000
+  );
+  accepted({ userErrors: orderCancel.orderCancelUserErrors });
+}
