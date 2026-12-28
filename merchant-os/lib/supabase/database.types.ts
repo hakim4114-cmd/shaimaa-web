@@ -2374,6 +2374,14 @@ export type Database = {
         Args: { p_error: string; p_external_order_id: string }
         Returns: undefined
       }
+      cancelled_in_shopify: {
+        Args: { p_external_order_id: string; p_store_id: string }
+        Returns: string
+      }
+      shopify_open_orders: {
+        Args: { p_store_id: string }
+        Returns: { external_order_id: string; shopify_order_id: string }[]
+      }
       shopify_orders_waiting: {
         Args: { p_organization_id: string }
         Returns: { store_id: string; waiting: number }[]

@@ -139,6 +139,13 @@ export async function orderState(app: ShopifyApp, id: string): Promise<CancelSta
   return !order ? "gone" : order.cancelledAt ? "cancelled" : "open";
 }
 
+/** Which of these orders are cancelled in Shopify. One deleted there is not one of them. */
+export async function cancelledAmong(app: ShopifyApp, ids: string[]): Promise<string[]> {
+  type Answer = { nodes: ({ id?: string; cancelledAt?: string | null } | null)[] };
+  const { nodes } = await graphql<Answer>(app, "query($ids: [ID!]!) { nodes(ids: $ids) { ... on Order { id cancelledAt } } }", { ids }, 8000);
+  return nodes.flatMap((n) => (n?.id && n.cancelledAt ? [n.id] : []));
+}
+
 /**
  * Cancels an unpaid order, without a message to the customer. Shopify gives the pieces back only when it
  * holds the stock itself; when Merchant OS sends the stock, the figure sent next already includes them.

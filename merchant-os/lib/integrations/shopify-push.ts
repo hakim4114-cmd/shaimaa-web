@@ -1,7 +1,7 @@
 import "server-only";
 import { reportSystemEvent } from "@/lib/data/system-events";
 import type { createSupabaseAdminClient } from "@/lib/supabase/admin";
-import { cancelOrder, createOrder, findOrder, orderState, type ShopifyApp } from "./shopify-api";
+import { ShopifyError, cancelOrder, cancelledAmong, createOrder, findOrder, orderState, type ShopifyApp } from "./shopify-api";
 import { orderCreateVariables } from "./shopify-form";
 
 type Admin = NonNullable<ReturnType<typeof createSupabaseAdminClient>>;
@@ -41,6 +41,21 @@ export async function pushWaiting(admin: Admin, app: ShopifyApp, organizationId:
   for (const row of data ?? []) if (await pushOrder(admin, app, organizationId, storeId, row.external_order_id, force)) sent++;
   const { count } = await admin.from("shopify_order_pushes").select("external_order_id", { count: "exact", head: true }).eq("store_id", storeId).eq("status", "pending");
   return { sent, left: count ?? 0 };
+}
+
+/** Cancels here the orders cancelled in Shopify; one with a parcel is left alone and told to the owner. Never throws. */
+export async function cancelledInShopify(admin: Admin, app: ShopifyApp, organizationId: string, storeId: string): Promise<void> {
+  try {
+    const { data } = await admin.rpc("shopify_open_orders", { p_store_id: storeId });
+    const open = data ?? [];
+    if (!open.length) return;
+    const cancelled = new Set(await cancelledAmong(app, open.map((o) => o.shopify_order_id)));
+    for (const order of open) if (cancelled.has(order.shopify_order_id)) await admin.rpc("cancelled_in_shopify", { p_store_id: storeId, p_external_order_id: order.external_order_id });
+  } catch (error) {
+    // No answer: asked again when the next page opens.
+    if (error instanceof ShopifyError && error.kind === "unavailable") return;
+    await reportSystemEvent(admin, organizationId, "other", `Could not read cancelled orders from Shopify: ${error instanceof Error ? error.message : "unknown error"}`);
+  }
 }
 
 type ClaimedCancel = { external_order_id: string; external_id: string; shopify_order_id: string | null; shopify_number: string | null; order_id: string; number: string };

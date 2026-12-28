@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.28.4 — Parcels that stop, and orders cancelled in Shopify
+
+### Fixed
+- A parcel Sendit cancels after pickup closes its order as refused and waits in Returns. Before, the order stayed "shipped" for ever (migration `20261228000800_parcel_and_shopify_cancel`; to go back: `supabase/rollback/`).
+- The bell shows parcels with no change for 4 days, those never picked up included.
+- An order cancelled in Shopify is cancelled here and its pieces are free. If it already has a parcel, nothing is cancelled and Problems says what to do.
+- When Sendit answers late or not at all, the order is not sent a second time until you have looked in Sendit and marked the problem as handled.
+
 ## 1.28.3 — One order can no longer hold all the stock
 
 ### Changed

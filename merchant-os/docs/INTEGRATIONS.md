@@ -62,7 +62,7 @@ Chosen by the owner on 2026-11-17 (account with API access). Sources: the Sendit
   | POSTPONED, SCHEDULED | unchanged (details only) |
   | DELIVERED | delivered: order delivered, awaiting remittance |
   | REJECTED | returned_to_sender: order refused, return awaiting receipt |
-  | CANCELED | cancelled |
+  | CANCELED | before pickup: cancelled; after: returned_to_sender |
 
 - **Fallback**: «Update status» on the order calls `GET /deliveries/{code}`.
 - **Not yet**: payout reconciliation from `GET /invoices` (next step); exchanges (`option_exchange`); Sendit-held stock.

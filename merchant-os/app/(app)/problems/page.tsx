@@ -31,7 +31,7 @@ export default async function ProblemsPage() {
     .order("last_seen_at", { ascending: false })
     .limit(100)
     .overrideTypes<
-      { id: string; source: Source; message: string; details: { hint?: string }; occurrences: number; last_seen_at: string; order: { id: string; order_number: string } | null }[],
+      { id: string; source: Source; message: string; details: { hint?: string; explain?: string }; occurrences: number; last_seen_at: string; order: { id: string; order_number: string } | null }[],
       { merge: false }
     >();
   const rows = data ?? [];
@@ -55,7 +55,7 @@ export default async function ProblemsPage() {
                     <span className="text-xs text-muted-foreground">{formatDateTime(row.last_seen_at, locale, "short")}</span>
                   </div>
                   {/* What happened and what to do, in plain words; the raw message stays one tap away for support. */}
-                  <p className="font-medium text-foreground">{tp.explain[row.source]}</p>
+                  <p className="font-medium text-foreground">{row.details?.explain === "parcel_unsure" ? t.errors.SENDIT_PARCEL_UNSURE : row.details?.explain === "cancelled_in_shopify" ? tp.cancelledInShopify : tp.explain[row.source]}</p>
                   <details className="text-xs text-muted-foreground">
                     <summary className="w-fit cursor-pointer select-none py-1">{tp.technical}</summary>
                     <p dir="ltr" className="mt-1 break-words text-start font-mono">

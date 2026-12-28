@@ -7,7 +7,7 @@ import { madToCents, senditBaseUrl } from "./sendit-core";
 // renewed on 401.
 const baseUrl = senditBaseUrl(process.env.SENDIT_API_BASE_URL);
 
-export type SenditErrorCode = "SENDIT_NOT_CONFIGURED" | "SENDIT_AUTH_FAILED" | "SENDIT_REJECTED" | "SENDIT_UNAVAILABLE";
+export type SenditErrorCode = "SENDIT_NOT_CONFIGURED" | "SENDIT_AUTH_FAILED" | "SENDIT_REJECTED" | "SENDIT_UNAVAILABLE" | "SENDIT_PARCEL_UNSURE";
 
 export class SenditError extends Error {
   constructor(
@@ -129,11 +129,17 @@ export async function pickupCities(keys: SenditKeys): Promise<{ id: number; name
     .filter((row) => Number.isInteger(row.id) && row.id > 0);
 }
 
+/** Throws SENDIT_PARCEL_UNSURE when the request left but no clear answer came back: the parcel may exist. */
 export async function createDelivery(keys: SenditKeys, payload: Record<string, unknown>): Promise<{ code: string; feeCents: number; status: string }> {
-  const body = await authed(keys, "/deliveries", { method: "POST", json: payload });
+  // Signed in first: a failure here means that no parcel was asked for.
+  await token(keys);
+  const body = await authed(keys, "/deliveries", { method: "POST", json: payload }).catch((error: unknown) => {
+    if (error instanceof SenditError && error.code === "SENDIT_UNAVAILABLE") throw new SenditError("SENDIT_PARCEL_UNSURE");
+    throw error;
+  });
   const data = (body.data ?? {}) as Record<string, unknown>;
   const code = typeof data.code === "string" ? data.code : "";
-  if (!code) throw new SenditError("SENDIT_UNAVAILABLE", "no parcel code returned");
+  if (!code) throw new SenditError("SENDIT_PARCEL_UNSURE", "no parcel code returned");
   return { code, feeCents: madToCents(data.fee), status: typeof data.status === "string" ? data.status : "PENDING" };
 }
 

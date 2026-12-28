@@ -1,12 +1,13 @@
 import "server-only";
 import { stillCallableFilter } from "@/lib/orders/calls";
 import { prepareBy } from "@/lib/orders/delivery-day";
+import { isStuck } from "@/lib/orders/tracking";
 import { businessDay } from "@/lib/datetime";
 import type { requireOrganization } from "./context";
 
 type Ctx = Awaited<ReturnType<typeof requireOrganization>>;
 
-export type AlertKey = "obligationsOverdue" | "obligationsSoon" | "callsDue" | "deliveryProblems" | "returnsWaiting" | "lowStock" | "storeOrders" | "waitingToShip" | "problems" | "capitalBelowFloor" | "campaignLossCap" | "remittanceLate" | "adSpendStale";
+export type AlertKey = "obligationsOverdue" | "obligationsSoon" | "callsDue" | "deliveryProblems" | "parcelsStuck" | "returnsWaiting" | "lowStock" | "storeOrders" | "waitingToShip" | "problems" | "capitalBelowFloor" | "campaignLossCap" | "remittanceLate" | "adSpendStale";
 export type Alert = { key: AlertKey; count: number; href: string; tone: "danger" | "warning" | "info" };
 
 function addDays(day: string, n: number) {
@@ -45,11 +46,16 @@ export async function getAlerts({ supabase, organizationId, can }: Ctx): Promise
       : null,
     can.seeMoney
       ? supabase.from("expenses").select("campaign_id").eq("organization_id", organizationId).eq("category", "advertising").not("campaign_id", "is", null).gte("incurred_on", addDays(today, -3))
+      : null,
+    // A missed delivery is already counted above.
+    can.prepareOrders
+      ? supabase.from("shipments").select("status, carrier_updated_at, created_at, deliver_by").eq("organization_id", organizationId).in("status", ["pending", "picked_up", "in_transit", "out_for_delivery"]).order("created_at").limit(1000)
       : null
   ]);
   const recentlySpent = new Set(((queries[13]?.data ?? []) as { campaign_id: string | null }[]).map((e) => e.campaign_id));
   const staleCampaigns = ((queries[12]?.data ?? []) as { id: string }[]).filter((c) => !recentlySpent.has(c.id)).length;
   const count = (q: (typeof queries)[number]) => (q && "count" in q ? (q.count ?? 0) : 0);
+  const stuck = ((queries[14]?.data ?? []) as (Parameters<typeof isStuck>[0] & { status: string })[]).filter((p) => isStuck(p, today));
   const low = Number(queries[6]?.data ?? 0);
   const capital = (queries[9]?.data ?? null) as { below_floor?: boolean } | null;
   const alerts: Alert[] = [
@@ -64,6 +70,7 @@ export async function getAlerts({ supabase, organizationId, can }: Ctx): Promise
     { key: "callsDue", count: count(queries[2]), href: can.manageOrders ? "/calls" : "/orders?view=to_call", tone: "info" },
     { key: "waitingToShip", count: count(queries[7]), href: "/orders?view=confirmed", tone: "warning" },
     { key: "deliveryProblems", count: count(queries[3]), href: "/tracking", tone: "warning" },
+    { key: "parcelsStuck", count: stuck.length, href: stuck.some((p) => p.status !== "pending") ? "/tracking" : "/shipping?view=to_pickup", tone: "warning" },
     { key: "returnsWaiting", count: count(queries[4]), href: "/returns", tone: "info" },
     { key: "lowStock", count: low, href: "/inventory?low=1", tone: "warning" }
   ];
