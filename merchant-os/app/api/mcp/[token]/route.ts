@@ -2,12 +2,14 @@ import { createHash } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
 import { assistantToolNames, assistantTools, cleanArgs } from "@/lib/assistant/tools";
+import { assistantWriteTools, isAssistantWriteTool, parseWriteArgs, writeErrorMessage } from "@/lib/assistant/write-tools";
 import { getSupabasePublicConfig } from "@/lib/supabase/config";
 import type { Database, Json } from "@/lib/supabase/database.types";
 
 // Remote MCP server (Streamable HTTP, JSON responses, stateless) for Claude.
 // The secret token in the URL is the credential; the database checks its
-// hash and the creator's current role on every call. Read-only.
+// hash and the creator's current role on every call. Read tools go
+// through assistant_call; the three write tools go through assistant_write.
 export const dynamic = "force-dynamic";
 
 const PROTOCOL = "2025-06-18";
@@ -20,30 +22,43 @@ function failure(id: RpcRequest["id"], code: number, message: string) {
   return { jsonrpc: "2.0", id: id ?? null, error: { code, message } };
 }
 
+const accessRefused = "Access refused: this connector link was revoked or its owner no longer has access.";
+const isDenied = (error: { message: string }) => /INVALID_TOKEN|FORBIDDEN/.test(error.message);
+
 async function handle(message: RpcRequest, tokenHash: string) {
   switch (message.method) {
     case "initialize":
       return reply(message.id, {
         protocolVersion: typeof message.params?.protocolVersion === "string" ? message.params.protocolVersion : PROTOCOL,
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: "merchant-os", version: "1.1.0" },
+        serverInfo: { name: "merchant-os", version: "1.2.0" },
         instructions:
-          "Merchant OS data for a Moroccan cash-on-delivery business. Amounts are integers in cents of MAD: divide by 100. Revenue counts delivered orders only. Customer phone numbers and addresses are never returned. Read-only."
+          "Merchant OS data for a Moroccan cash-on-delivery business. Amounts are integers in cents of MAD: divide by 100. Revenue counts delivered orders only. Customer phone numbers and addresses are never returned. Most tools only read. Three change real data at once: add_product, update_variant and adjust_stock. Use them only when the user asks for that change, and say what changed afterwards. Orders, customers and money cannot be changed here."
       });
     case "ping":
       return reply(message.id, {});
     case "tools/list":
-      return reply(message.id, { tools: assistantTools });
+      return reply(message.id, { tools: [...assistantTools, ...assistantWriteTools] });
     case "tools/call": {
       const name = String(message.params?.name ?? "");
-      if (!assistantToolNames.has(name)) return failure(message.id, -32602, `Unknown tool: ${name}`);
+      const isWrite = isAssistantWriteTool(name);
+      if (!isWrite && !assistantToolNames.has(name)) return failure(message.id, -32602, `Unknown tool: ${name}`);
       const config = getSupabasePublicConfig();
       if (!config) return failure(message.id, -32603, "Server not configured");
       const supabase = createClient<Database>(config.url, config.anonKey, { auth: { persistSession: false, autoRefreshToken: false } });
+      if (isWrite) {
+        const parsed = parseWriteArgs(name, message.params?.arguments);
+        if (parsed.error !== undefined) return reply(message.id, { isError: true, content: [{ type: "text", text: parsed.error }] });
+        const { data, error } = await supabase.rpc("assistant_write", { p_token_hash: tokenHash, p_tool: name, p_args: parsed.args as Json });
+        if (error) {
+          const text = isDenied(error) ? accessRefused : writeErrorMessage(error);
+          return reply(message.id, { isError: true, content: [{ type: "text", text }] });
+        }
+        return reply(message.id, { content: [{ type: "text", text: JSON.stringify(data, null, 2) }], structuredContent: data });
+      }
       const { data, error } = await supabase.rpc("assistant_call", { p_token_hash: tokenHash, p_tool: name, p_args: cleanArgs(message.params?.arguments) as unknown as Json });
       if (error) {
-        const denied = /INVALID_TOKEN|FORBIDDEN/.test(error.message);
-        return reply(message.id, { isError: true, content: [{ type: "text", text: denied ? "Access refused: this connector link was revoked or its owner no longer has access." : "The data could not be read. Try again." }] });
+        return reply(message.id, { isError: true, content: [{ type: "text", text: isDenied(error) ? accessRefused : "The data could not be read. Try again." }] });
       }
       // MCP structured content must be a JSON object: lists (orders, stock, campaigns…) are wrapped.
       const structured = data !== null && typeof data === "object" && !Array.isArray(data) ? data : { items: data };

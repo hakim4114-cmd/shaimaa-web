@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.25.0 — Claude can add products and adjust stock (2026-12-28)
+
+### Added
+- Claude connector: three tools that change data (migration `20261228000200_assistant_write`). `add_product` creates a product with its variants and opening stock, and refuses a SKU that exists. `update_variant` changes the price, cost, minimum stock or label of one SKU. `adjust_stock` adds or removes pieces with a reason (receipt, correction, return), never below zero or below what orders have reserved.
+- They use the same link and the same owner/admin check as the read tools, which are unchanged. **Links created before this version gain these tools too.** Settings now says what a link can change.
+
 ## 1.24.0 — Second carrier: Ozon Express (2026-12-09)
 
 ### Added

@@ -137,7 +137,9 @@ Meta (Facebook/Instagram) Ads and TikTok Ads spend imports require the merchant'
 The owner creates a link in Settings and adds it to Claude as a custom connector (Settings → Connectors). The link is `/api/mcp/<secret>`.
 - **Storage:** the server keeps only the SHA-256 hash of the link.
 - **Who it acts as:** `public.assistant_call` checks the hash and switches to the creator's identity for the transaction. The creator's owner/admin role is required on every call.
-- **What it returns:** read-only, without customer contact data. Tools: `today`, `business_summary`, `orders`, `order`, `stock`, `campaigns`, `cash`.
+- **What it reads:** `today`, `business_summary`, `orders`, `order`, `stock`, `campaigns`, `obligations`, `cash`, without customer contact data.
+- **What it can change (1.25.0):** `add_product`, `update_variant`, `adjust_stock`, through `public.assistant_write` with the same link and the same role check. Prices are integer cents. Stock moves through `adjust_inventory`, so it never goes below zero or below what is reserved, and leaves a movement with a note starting "Claude:". Orders, customers and money cannot be changed.
+- **Existing links:** they gain the write tools too. Revoke a link in Settings to cut it off.
 - **Plan:** custom connectors depend on the user's Claude plan.
 
 ## AI assistant (Phase 4)
