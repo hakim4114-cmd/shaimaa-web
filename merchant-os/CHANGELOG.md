@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.28.1 — Readable product addresses in Shopify (2026-12-28)
+
+### Changed
+- A new product gets a readable address made from its name and colour, such as `leather-belt-black`, instead of `p-55a8db173dd24ca3`. When a word of the name is not known, its SKU is used. An address already taken gets `-2`, `-3`…
+- Creating a product can no longer overwrite another Shopify product that has the same address.
+- The address of a product already in Shopify is never changed.
+
 ## 1.28.0 — An order cancelled here is cancelled in Shopify (2026-12-28)
 
 ### Added

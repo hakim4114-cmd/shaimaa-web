@@ -211,6 +211,7 @@ Rules marked **[DB]** are enforced by `20261228000400_shopify_products.sql` and 
 - The order form refuses more pieces than that, whatever Shopify shows **[DB]**.
 - Drafts stay here; products and variants switched off here get a stock of zero in Shopify **[DB]**.
 - Only owner/admin turn it on or off **[DB]**.
+- A new product gets a readable, unique address from its name and colour, else its SKU. The address of a product already in Shopify is never changed from here; when the merchant changes a published one, a redirect must go with it.
 
 ## Carrier scorecard (planned — with shipping, Phase 2)
 
