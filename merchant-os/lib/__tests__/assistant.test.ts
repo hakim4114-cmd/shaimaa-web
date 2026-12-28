@@ -7,6 +7,8 @@ import { assistantWriteTools, parseWriteArgs, writeErrorMessage } from "@/lib/as
 
 const rpc = vi.hoisted(() => vi.fn());
 vi.mock("@supabase/supabase-js", () => ({ createClient: () => ({ rpc }) }));
+vi.mock("@/lib/integrations/shopify-products", () => ({ syncProductsSoon: vi.fn() }));
+vi.mock("@/lib/supabase/admin", () => ({ createSupabaseAdminClient: () => null }));
 vi.mock("@/lib/supabase/config", () => ({ getSupabasePublicConfig: () => ({ url: "http://localhost", anonKey: "anon" }) }));
 
 const token = "t".repeat(43);

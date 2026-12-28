@@ -97,7 +97,7 @@ type StoredOrder = {
 };
 
 /** Variables of Shopify's orderCreate: unpaid, to be collected on delivery, no message sent to the customer. */
-export function orderCreateVariables(order: StoredOrder, orderNumber: string | null) {
+export function orderCreateVariables(order: StoredOrder, orderNumber: string | null, sendsStock = false) {
   const { full_name: fullName, phone, city, address } = order.customer;
   const [first, ...rest] = fullName.split(" ");
   return {
@@ -112,6 +112,6 @@ export function orderCreateVariables(order: StoredOrder, orderNumber: string | n
       note: orderNumber ? `Merchant OS ${orderNumber}` : "Merchant OS",
       customAttributes: [{ key: refAttribute, value: order.external_id }]
     },
-    options: { inventoryBehaviour: "DECREMENT_IGNORING_POLICY", sendReceipt: false, sendFulfillmentReceipt: false }
+    options: { inventoryBehaviour: sendsStock ? "BYPASS" : "DECREMENT_IGNORING_POLICY", sendReceipt: false, sendFulfillmentReceipt: false }
   };
 }

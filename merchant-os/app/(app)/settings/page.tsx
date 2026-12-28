@@ -13,6 +13,7 @@ import { ShippingRatesForm } from "@/components/shipping/shipping-rates-form";
 import { DeliveryPricingForm } from "@/components/shipping/delivery-pricing-form";
 import { SenditRatesImport } from "@/components/shipping/sendit-rates-import";
 import { AssistantLinks } from "@/components/shipping/assistant-links";
+import type { ProductSyncStatus } from "@/components/stores/shopify-products-settings";
 import { StoreConnections, type StoreRow } from "@/components/stores/store-connections";
 import { getI18n } from "@/lib/i18n/server";
 import { formatMoroccanPhone } from "@/lib/phone";
@@ -32,7 +33,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
     listCities(supabase),
     defaultShippingFees(supabase, organizationId),
     supabase.from("assistant_tokens").select("id, name, created_at, last_used_at").eq("organization_id", organizationId).order("created_at", { ascending: false }),
-    supabase.from("stores").select("id, name, platform, is_active, last_order_at, shop_domain").eq("organization_id", organizationId).order("created_at"),
+    supabase.from("stores").select("id, name, platform, is_active, last_order_at, shop_domain, sync_products").eq("organization_id", organizationId).order("created_at"),
     supabase.from("organizations").select("delivery_included").eq("id", organizationId).maybeSingle(),
     getOzonProvider(supabase, organizationId),
     supabase.from("shopify_order_pushes").select("store_id").eq("organization_id", organizationId).eq("status", "pending").limit(200)
@@ -47,6 +48,9 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const open = (await searchParams).section;
   const tset = t.settingsPage;
   const storeRows = stores.data ?? [];
+  const productSync = new Map(
+    await Promise.all(storeRows.filter((r) => r.sync_products).map(async (r) => [r.id, (await supabase.rpc("shopify_sync_status", { p_store_id: r.id })).data as unknown as ProductSyncStatus | null] as const))
+  );
   const activeStores = storeRows.filter((r) => r.is_active).length;
   const pricedCities = Object.keys(fees).length;
 
@@ -64,7 +68,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         <p className="mb-4 text-sm text-muted-foreground">{t.stores.description}</p>
         <StoreConnections
           origin={origin}
-          stores={storeRows.map((row): StoreRow => ({ id: row.id, name: row.name, platform: row.platform, active: row.is_active, lastOrderAt: row.last_order_at, shopDomain: row.shop_domain, waiting: (waiting.data ?? []).filter((w) => w.store_id === row.id).length }))}
+          stores={storeRows.map((row): StoreRow => ({ id: row.id, name: row.name, platform: row.platform, active: row.is_active, lastOrderAt: row.last_order_at, shopDomain: row.shop_domain, waiting: (waiting.data ?? []).filter((w) => w.store_id === row.id).length, products: row.sync_products ? (productSync.get(row.id) ?? { sent: 0, waiting: 0, errors: [] }) : null }))}
         />
       </CollapsibleCard>
       <CollapsibleCard

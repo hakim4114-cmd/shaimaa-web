@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { isWooPing, parseStoreDelivery, signatureHeader, verifyStoreSignature } from "@/lib/integrations/stores";
+import { syncProductsSoon } from "@/lib/integrations/shopify-products";
 import type { StorePlatform } from "@/lib/integrations/platforms";
 import type { Json } from "@/lib/supabase/database.types";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
@@ -55,5 +56,6 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     await reportSystemEvent(admin, store.organization_id, "store_webhook", `Order from ${store.name} not saved: ${error.message}`.slice(0, 300));
     return NextResponse.json({ error: permanent ? "rejected" : "temporary" }, { status: permanent ? 400 : 500 });
   }
+  syncProductsSoon(store.organization_id);
   return NextResponse.json({ ok: true, outcome: data });
 }

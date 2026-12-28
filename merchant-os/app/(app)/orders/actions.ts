@@ -6,6 +6,7 @@ import { requireOrganization } from "@/lib/data/context";
 import { mapDatabaseError, type AppErrorCode } from "@/lib/data/errors";
 import { findCustomer, getCustomerHistory, type CustomerHistory } from "@/lib/data/orders";
 import { orderStatuses } from "@/lib/domain/order-status";
+import { syncProductsSoon } from "@/lib/integrations/shopify-products";
 import { callOutcomes, orderSources } from "@/lib/orders/calls";
 import { parseMoneyToCents } from "@/lib/money";
 import { normalizeMoroccanPhone } from "@/lib/phone";
@@ -58,7 +59,9 @@ function parseCommon(input: OrderInput): { error: AppErrorCode } | { phone: stri
   return { phone, shipping, discount };
 }
 
-function revalidateOrders(orderId?: string) {
+/** Every change that can take or give back stock ends here. */
+function ordersChanged(organizationId: string, orderId?: string) {
+  syncProductsSoon(organizationId);
   revalidatePath("/orders");
   revalidatePath("/inventory");
   revalidatePath("/");
@@ -90,7 +93,7 @@ export async function createOrder(input: OrderInput): Promise<OrderResult> {
 
   const { data, error } = await supabase.rpc("create_order", { p_organization_id: organizationId, p_payload: payload });
   if (error || !data) return { error: mapDatabaseError(error) };
-  revalidateOrders();
+  ordersChanged(organizationId);
   return { orderId: data.id };
 }
 
@@ -102,7 +105,7 @@ export async function updateOrder(orderId: string, input: OrderInput): Promise<O
   if ("error" in common) return { error: common.error };
   const value = parsed.data;
 
-  const { supabase, can } = await requireOrganization();
+  const { supabase, organizationId, can } = await requireOrganization();
   if (!can.manageOrders) return { error: "FORBIDDEN" };
 
   // The phone number identifies the customer and is not editable here.
@@ -119,7 +122,7 @@ export async function updateOrder(orderId: string, input: OrderInput): Promise<O
 
   const { error } = await supabase.rpc("update_order_details", { p_order_id: orderId, p_payload: payload });
   if (error) return { error: mapDatabaseError(error) };
-  revalidateOrders(orderId);
+  ordersChanged(organizationId, orderId);
   return { orderId };
 }
 
@@ -147,7 +150,7 @@ export async function autoShipOrder(orderId: string): Promise<AutoShipResult> {
     }
   }
   if (result.status !== "off") {
-    revalidateOrders(orderId);
+    ordersChanged(ctx.organizationId, orderId);
     revalidatePath("/shipping");
   }
   return result;
@@ -179,7 +182,7 @@ export async function logCall(input: z.infer<typeof callInput>): Promise<ActionR
     p_channel: value.channel
   });
   if (error) return { error: mapDatabaseError(error) };
-  revalidateOrders(value.orderId);
+  ordersChanged(ctx.organizationId, value.orderId);
   return { ok: true, confirmed: value.outcome === "confirmed" };
 }
 
@@ -205,7 +208,7 @@ export async function changeOrderStatus(input: z.infer<typeof statusInput>): Pro
   if (!allowed) return { error: "FORBIDDEN" };
   const { error } = await supabase.rpc("transition_order", { p_order_id: value.orderId, p_to: value.to, p_note: value.note.trim() || undefined });
   if (error) return { error: mapDatabaseError(error) };
-  revalidateOrders(value.orderId);
+  ordersChanged(ctx.organizationId, value.orderId);
   return { ok: true, confirmed: value.to === "confirmed" };
 }
 
@@ -263,7 +266,7 @@ export async function createExchange(input: z.infer<typeof exchangeInput>): Prom
   const fee = value.shippingFee.trim() === "" ? 0 : parseMoneyToCents(value.shippingFee);
   if (difference === null) return { error: "INVALID_DISCOUNT" };
   if (fee === null) return { error: "INVALID_SHIPPING_FEE" };
-  const { supabase, can } = await requireOrganization();
+  const { supabase, organizationId, can } = await requireOrganization();
   if (!can.manageOrders) return { error: "FORBIDDEN" };
   const { data, error } = await supabase.rpc("create_exchange_order", {
     p_order_id: value.orderId,
@@ -275,7 +278,7 @@ export async function createExchange(input: z.infer<typeof exchangeInput>): Prom
     } as unknown as Json
   });
   if (error || !data) return { error: mapDatabaseError(error) };
-  revalidateOrders(value.orderId);
+  ordersChanged(organizationId, value.orderId);
   revalidatePath("/returns");
   return { orderId: data.id };
 }
@@ -290,11 +293,11 @@ const deliveryInput = z.object({
 export async function setDeliveryDate(input: z.infer<typeof deliveryInput>): Promise<ActionResult> {
   const parsed = deliveryInput.safeParse(input);
   if (!parsed.success) return { error: "INVALID_DATE" };
-  const { supabase, can } = await requireOrganization();
+  const { supabase, organizationId, can } = await requireOrganization();
   if (!can.manageOrders) return { error: "FORBIDDEN" };
   const { error } = await supabase.rpc("set_delivery_date", { p_order_id: parsed.data.orderId, p_day: parsed.data.day, p_note: parsed.data.note.trim() || null });
   if (error) return { error: mapDatabaseError(error) };
-  revalidateOrders(parsed.data.orderId);
+  ordersChanged(organizationId, parsed.data.orderId);
   revalidatePath("/tracking");
   revalidatePath("/calls");
   return { ok: true };

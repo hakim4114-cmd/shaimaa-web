@@ -3,6 +3,8 @@ import { createClient } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
 import { assistantToolNames, assistantTools, cleanArgs } from "@/lib/assistant/tools";
 import { assistantWriteTools, isAssistantWriteTool, parseWriteArgs, writeErrorMessage } from "@/lib/assistant/write-tools";
+import { syncProductsSoon } from "@/lib/integrations/shopify-products";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getSupabasePublicConfig } from "@/lib/supabase/config";
 import type { Database, Json } from "@/lib/supabase/database.types";
 
@@ -54,6 +56,9 @@ async function handle(message: RpcRequest, tokenHash: string) {
           const text = isDenied(error) ? accessRefused : writeErrorMessage(error);
           return reply(message.id, { isError: true, content: [{ type: "text", text }] });
         }
+        // The token was accepted just above; this only finds whose products changed.
+        const { data: owner } = (await createSupabaseAdminClient()?.from("assistant_tokens").select("organization_id").eq("token_hash", tokenHash).maybeSingle()) ?? { data: null };
+        if (owner) syncProductsSoon(owner.organization_id);
         return reply(message.id, { content: [{ type: "text", text: JSON.stringify(data, null, 2) }], structuredContent: data });
       }
       const { data, error } = await supabase.rpc("assistant_call", { p_token_hash: tokenHash, p_tool: name, p_args: cleanArgs(message.params?.arguments) as unknown as Json });

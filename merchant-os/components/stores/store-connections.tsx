@@ -14,8 +14,9 @@ import { useI18n } from "@/lib/i18n/provider";
 import { connectablePlatforms, type StorePlatform } from "@/lib/integrations/platforms";
 import { CopyField } from "./copy-field";
 import { ShopifyFormSettings } from "./shopify-form-settings";
+import { ShopifyProductsSettings, type ProductSyncStatus } from "./shopify-products-settings";
 
-export type StoreRow = { id: string; name: string; platform: StorePlatform; active: boolean; lastOrderAt: string | null; shopDomain: string | null; waiting: number };
+export type StoreRow = { id: string; name: string; platform: StorePlatform; active: boolean; lastOrderAt: string | null; shopDomain: string | null; waiting: number; products: ProductSyncStatus | null };
 type Connectable = (typeof connectablePlatforms)[number];
 
 export function StoreConnections({ stores, origin }: { stores: StoreRow[]; origin: string }) {
@@ -115,6 +116,7 @@ export function StoreConnections({ stores, origin }: { stores: StoreRow[]; origi
                 </Button>
               </div>
               {store.platform === "shopify" ? <ShopifyFormSettings storeId={store.id} shopDomain={store.shopDomain} waiting={store.waiting} origin={origin} /> : null}
+              {store.platform === "shopify" && store.shopDomain ? <ShopifyProductsSettings storeId={store.id} status={store.products} /> : null}
             </li>
           ))}
         </ul>

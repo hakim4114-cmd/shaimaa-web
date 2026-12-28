@@ -8,6 +8,7 @@ import { listCities } from "@/lib/data/orders";
 import { matchCity } from "@/lib/import/orders";
 import { parseMoneyToCents } from "@/lib/money";
 import { normalizeMoroccanPhone } from "@/lib/phone";
+import { syncProductsSoon } from "@/lib/integrations/shopify-products";
 import type { Json } from "@/lib/supabase/database.types";
 
 const orderSchema = z.object({
@@ -67,6 +68,7 @@ export async function importOrders(input: unknown, source: string): Promise<{ re
     else results.push({ ref: order.ref, rows: order.rows, orderNumber: data.order_number });
   }
   revalidatePath("/orders");
+  syncProductsSoon(organizationId);
   revalidatePath("/");
   return { results };
 }

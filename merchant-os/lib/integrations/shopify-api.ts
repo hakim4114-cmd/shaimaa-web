@@ -5,7 +5,13 @@ import { orderCreateVariables, refTag, shopDomainPattern, type ShopifyVariant } 
 // Calls to Shopify's Admin API with the merchant's own app (client credentials
 // grant: the token lasts 24 hours and is asked for again with the same keys).
 
-export type ShopifyApp = { shopDomain: string; clientId: string; clientSecret: string };
+export type ShopifyApp = {
+  shopDomain: string;
+  clientId: string;
+  clientSecret: string;
+  /** Merchant OS sends the stock, so an order must not change it in Shopify a second time. */
+  sendsStock?: boolean;
+};
 export class ShopifyError extends Error {
   constructor(message: string, readonly kind: "auth" | "rejected" | "unavailable") {
     super(message);
@@ -41,7 +47,7 @@ async function getToken(app: ShopifyApp, timeoutMs: number) {
   return entry;
 }
 
-async function graphql<T>(app: ShopifyApp, query: string, variables: unknown, timeoutMs: number): Promise<T> {
+export async function graphql<T>(app: ShopifyApp, query: string, variables: unknown, timeoutMs: number): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     const { token } = await getToken(app, timeoutMs);
     const response = await request(
@@ -58,6 +64,11 @@ async function graphql<T>(app: ShopifyApp, query: string, variables: unknown, ti
     const body = (await response.json().catch(() => null)) as { data?: T; errors?: { message?: string; extensions?: { code?: string } }[] } | null;
     if (body?.errors?.length) {
       const denied = body.errors.some((e) => e.extensions?.code === "ACCESS_DENIED");
+      // A token taken before the merchant approved new permissions does not carry them.
+      if (denied && attempt === 0) {
+        tokens.delete(cacheKey(app));
+        continue;
+      }
       const throttled = body.errors.some((e) => e.extensions?.code === "THROTTLED");
       throw new ShopifyError(body.errors.map((e) => e.message).join("; ").slice(0, 400), denied ? "auth" : throttled ? "unavailable" : "rejected");
     }
@@ -66,13 +77,20 @@ async function graphql<T>(app: ShopifyApp, query: string, variables: unknown, ti
   }
 }
 
-export const requiredScopes = ["read_products", "write_orders"] as const;
+export const requiredScopes = ["read_products", "write_orders"];
+/** Extra permissions for sending products, prices and stock. */
+export const productScopes = ["write_products", "write_inventory", "read_locations", "read_publications", "write_publications"];
+
+/** Throws when Shopify refused a change. */
+export function accepted(answer: { userErrors: { field: string[] | null; message: string }[] }) {
+  if (answer.userErrors.length) throw new ShopifyError(answer.userErrors.map((e) => `${e.field?.join(".") ?? ""} ${e.message}`.trim()).join("; ").slice(0, 400), "rejected");
+}
 
 /** Tests the keys before they are saved. Returns the permissions that are missing (a write permission includes its read). */
-export async function checkShopifyApp(app: ShopifyApp): Promise<{ missing: string[] }> {
+export async function checkShopifyApp(app: ShopifyApp, needed: string[] = requiredScopes): Promise<{ missing: string[] }> {
   tokens.delete(cacheKey(app));
   const { scopes } = await getToken(app, 8000);
-  return { missing: requiredScopes.filter((scope) => !scopes.includes(scope) && !scopes.includes(scope.replace("read_", "write_"))) };
+  return { missing: needed.filter((scope) => !scopes.includes(scope) && !scopes.includes(scope.replace("read_", "write_"))) };
 }
 
 /** null when the variant does not exist any more. */

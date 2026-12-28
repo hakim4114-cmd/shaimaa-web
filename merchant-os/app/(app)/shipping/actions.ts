@@ -7,6 +7,7 @@ import { requireOrganization } from "@/lib/data/context";
 import { mapDatabaseError, type AppErrorCode } from "@/lib/data/errors";
 import { getOrder, listCities } from "@/lib/data/orders";
 import { getOzonProvider, getSenditProvider } from "@/lib/data/shipping";
+import { syncProductsSoon } from "@/lib/integrations/shopify-products";
 import { normalizeMoroccanPhone } from "@/lib/phone";
 import {
   SenditError,
@@ -35,7 +36,8 @@ function fromError(error: unknown): ShippingResult<never> {
   return { error: "UNKNOWN" };
 }
 
-function revalidateShipping(orderId?: string) {
+function revalidateShipping(organizationId: string, orderId?: string) {
+  syncProductsSoon(organizationId);
   revalidatePath("/shipping");
   revalidatePath("/orders");
   revalidatePath("/inventory");
@@ -224,7 +226,7 @@ export async function shipWithOzon(input: z.infer<typeof ozonShipInput>): Promis
   if (!order || !order.contact) return { error: "NOT_FOUND" };
   const outcome = await shipOrderWithOzon(ctx, provider, keys, order, parsed.data.city);
   if (outcome.error || !outcome.code) return { error: outcome.error ?? "UNKNOWN", detail: outcome.detail };
-  revalidateShipping(order.id);
+  revalidateShipping(organizationId, order.id);
   return { ok: true, data: { code: outcome.code } };
 }
 
@@ -278,7 +280,7 @@ export async function setOzonShipmentStatus(shipmentId: string, status: (typeof 
   if (!shipment || shipment.provider?.adapter_key !== "ozon") return { error: "NOT_FOUND" };
   const { error } = await supabase.rpc("update_shipment_status", { p_shipment_id: shipment.id, p_status: status, p_note: "Ozon Express (manual)" });
   if (error) return { error: mapDatabaseError(error) };
-  revalidateShipping(shipment.order_id);
+  revalidateShipping(organizationId, shipment.order_id);
   return { ok: true };
 }
 
@@ -305,16 +307,16 @@ export async function cancelOzonParcel(shipmentId: string, options: { cancelOrde
   if (error) return { error: mapDatabaseError(error) };
   if (options.cancelOrder) {
     if (!can.manageOrders) {
-      revalidateShipping(shipment.order_id);
+      revalidateShipping(organizationId, shipment.order_id);
       return { error: "FORBIDDEN", detail: "parcel cancelled; the order needs an owner, admin or operator to cancel it" };
     }
     const { error: orderError } = await supabase.rpc("transition_order", { p_order_id: shipment.order_id, p_to: "cancelled", p_note: reason });
     if (orderError) {
-      revalidateShipping(shipment.order_id);
+      revalidateShipping(organizationId, shipment.order_id);
       return { error: mapDatabaseError(orderError) };
     }
   }
-  revalidateShipping(shipment.order_id);
+  revalidateShipping(organizationId, shipment.order_id);
   return { ok: true };
 }
 
@@ -358,7 +360,7 @@ export async function shipWithSendit(input: z.infer<typeof shipInput>): Promise<
 
   const outcome = await shipOrder(ctx, provider, keys, order, district);
   if (outcome.error || !outcome.code) return { error: outcome.error ?? "UNKNOWN", detail: outcome.detail };
-  revalidateShipping(order.id);
+  revalidateShipping(organizationId, order.id);
   return { ok: true, data: { code: outcome.code } };
 }
 
@@ -406,7 +408,7 @@ export async function refreshSenditShipment(shipmentId: string): Promise<Shippin
       p_payload: { source: "refresh", newStatus: parcel.status, lastActionAt: String(parcel.raw.last_action_at ?? parcel.raw.updated_at ?? parcel.status) } as unknown as Json
     });
     if (error) return { error: mapDatabaseError(error) };
-    revalidateShipping(shipment.order_id);
+    revalidateShipping(organizationId, shipment.order_id);
     return { ok: true, data: parcel.status };
   } catch (error) {
     return fromError(error);
@@ -445,16 +447,16 @@ export async function cancelSenditParcel(shipmentId: string, options: { cancelOr
   if (options.cancelOrder) {
     // The customer no longer wants it: cancel the order too, which releases the reserved stock.
     if (!can.manageOrders) {
-      revalidateShipping(shipment.order_id);
+      revalidateShipping(organizationId, shipment.order_id);
       return { error: "FORBIDDEN", detail: "parcel cancelled; the order needs an owner, admin or operator to cancel it" };
     }
     const { error: orderError } = await supabase.rpc("transition_order", { p_order_id: shipment.order_id, p_to: "cancelled", p_note: reason });
     if (orderError) {
-      revalidateShipping(shipment.order_id);
+      revalidateShipping(organizationId, shipment.order_id);
       return { error: mapDatabaseError(orderError) };
     }
   }
-  revalidateShipping(shipment.order_id);
+  revalidateShipping(organizationId, shipment.order_id);
   return { ok: true };
 }
 
@@ -488,7 +490,7 @@ export async function requestSenditPickup(): Promise<ShippingResult<{ count: num
       note: "Merchant OS",
       codes
     });
-    revalidateShipping();
+    revalidateShipping(organizationId);
     return { ok: true, data: { count: codes.length, code } };
   } catch (error) {
     return fromError(error);

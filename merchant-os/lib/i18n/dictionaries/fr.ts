@@ -1124,6 +1124,18 @@ const fr: Dictionary = {
       missing: "Il manque ces autorisations à l'application : {scopes}. Ajoutez-les, publiez une nouvelle version et approuvez-la dans la boutique.",
       resend: "Envoyer les commandes en attente"
     },
+    products: {
+      title: "Produits, prix et stock",
+      on: "Activé",
+      off: "Désactivé",
+      waiting: "{count} en attente",
+      rules: ["Le prix et le stock se changent ici uniquement. Un changement fait dans Shopify est remplacé par ce qui est ici.", "La vente s'arrête quand le stock est épuisé. Une commande pas encore confirmée garde sa pièce jusqu'à sa confirmation ou son annulation.", "Un nouveau produit arrive caché dans Shopify (Draft) : ajoutez-y les photos, puis passez-le en Active.", "Le nom, le texte et les photos d'un produit déjà dans Shopify ne changent pas. Le lien se fait par le SKU."],
+      before: "Avant d'activer : saisissez ici le vrai stock. Tout produit à 0 s'affichera épuisé dans la boutique.",
+      sent: "{count} produit(s) dans Shopify.",
+      turnOn: "Activer l'envoi",
+      turnOff: "Arrêter l'envoi",
+      sendNow: "Envoyer maintenant"
+    },
     active: "Active",
     paused: "En pause",
     pause: "Mettre en pause",

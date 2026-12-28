@@ -2235,6 +2235,7 @@ export type Database = {
           organization_id: string
           platform: Database["public"]["Enums"]["store_platform"]
           shop_domain: string | null
+          sync_products: boolean
           updated_at: string
           url: string | null
         }
@@ -2247,6 +2248,7 @@ export type Database = {
           organization_id: string
           platform?: Database["public"]["Enums"]["store_platform"]
           shop_domain?: string | null
+          sync_products?: boolean
           updated_at?: string
           url?: string | null
         }
@@ -2259,6 +2261,7 @@ export type Database = {
           organization_id?: string
           platform?: Database["public"]["Enums"]["store_platform"]
           shop_domain?: string | null
+          sync_products?: boolean
           updated_at?: string
           url?: string | null
         }
@@ -2349,6 +2352,22 @@ export type Database = {
       }
       place_storefront_order: {
         Args: { p_order: Json; p_store_id: string }
+        Returns: Json
+      }
+      claim_shopify_product: {
+        Args: { p_force?: boolean; p_skip?: string[]; p_store_id: string }
+        Returns: Json
+      }
+      finish_shopify_product: {
+        Args: { p_error: string; p_product_id: string; p_shopify_product_id: string; p_store_id: string; p_variants: Json }
+        Returns: undefined
+      }
+      set_store_product_sync: {
+        Args: { p_enabled: boolean; p_store_id: string }
+        Returns: undefined
+      }
+      shopify_sync_status: {
+        Args: { p_store_id: string }
         Returns: Json
       }
       set_shopify_app: {

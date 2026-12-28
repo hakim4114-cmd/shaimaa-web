@@ -5,6 +5,7 @@ import { z } from "zod";
 import { skuPattern } from "@/lib/catalog/variants";
 import { requireOrganization } from "@/lib/data/context";
 import { mapDatabaseError, type AppErrorCode } from "@/lib/data/errors";
+import { syncProductsSoon } from "@/lib/integrations/shopify-products";
 import type { Json } from "@/lib/supabase/database.types";
 import { parseMoneyToCents } from "@/lib/money";
 
@@ -87,6 +88,7 @@ export async function saveProduct(input: ProductInput): Promise<SaveProductResul
   }
   revalidatePath("/products");
   revalidatePath("/inventory");
+  syncProductsSoon(organizationId);
   return { productId: data };
 }
 
