@@ -140,7 +140,8 @@ export async function autoShipOrder(orderId: string): Promise<AutoShipResult> {
   if (result.status === "failed" || (result.status === "skipped" && result.reason !== "not_allowed" && result.reason !== "scheduled")) {
     const reason = result.status === "failed" ? `${result.error}${result.detail ? ` (${result.detail})` : ""}` : result.reason;
     await ctx.supabase.rpc("add_order_note", { p_order_id: orderId, p_note: `Sendit auto: not sent — ${reason}`.slice(0, 1000) });
-    if (result.status === "failed") {
+    // A parcel in doubt is already in Problems, with what to do.
+    if (result.status === "failed" && result.error !== "SENDIT_PARCEL_UNSURE") {
       await ctx.supabase.rpc("report_my_system_event", {
         p_organization_id: ctx.organizationId,
         p_source: "auto_ship",

@@ -71,6 +71,9 @@ Stock is reserved at confirmation, not at creation: unconfirmed COD orders are f
 
 - At most one non-cancelled shipment per order; tracking numbers are unique per carrier **[DB]**.
 - Carrier status updates also move the order so the two never disagree **[DB]**: picked up / in transit / out for delivery / failed attempt while `ready_to_ship` → order `shipped`; `delivered` → order `delivered`; `returned_to_sender` → order `refused`.
+- A parcel cancelled by the carrier **after** pickup counts as `returned_to_sender`: the order is refused and a return awaits its pieces **[DB]**. Before pickup, the order goes back to `preparing`.
+- An open parcel with no change for 4 days is in the bell, unless its delivery was put off to a later day.
+- When Sendit gives no clear answer to a new parcel, the order is not sent again until the problem is marked as handled.
 - `delivered`, `returned_to_sender` and `cancelled` shipments are closed **[DB]**.
 - `failed_attempt` and `delivered` increment `delivery_attempts` **[DB]**.
 - `shipping_cost_cents` is what the carrier charges the merchant. `orders.shipping_fee_cents` is what the customer pays. They are different numbers.
@@ -202,7 +205,8 @@ Rules marked **[DB]** are enforced by `20261228000500_shopify_cancel.sql` and co
 - An order from the form cancelled in Merchant OS is cancelled in Shopify once **[DB]**. Shopify is asked for the order's state before and after; an order already cancelled or deleted there counts as done.
 - Its pieces go back once. When Merchant OS sends the stock, Shopify is told not to restock: the next figure already includes them.
 - An order cancelled before it was sent is never sent **[DB]**; one cancelled on its way is cancelled as soon as Shopify has it **[DB]**.
-- A failure goes to Problems with its order, and stays to do until it succeeds **[DB]**. The other direction does not exist: cancelling in Shopify changes nothing here.
+- A failure goes to Problems with its order, and stays to do until it succeeds **[DB]**.
+- An order cancelled in Shopify is cancelled here when the home, orders or calls page opens, or at the next change; its pieces are free again. With a parcel it is left as it is and shown in Problems, once **[DB]** (`20261228000800_parcel_and_shopify_cancel.sql`, `supabase/tests/95f_parcel_and_shopify_cancel.test.sql`). An order deleted in Shopify changes nothing here.
 
 ### Products, prices and stock sent to Shopify (1.27.0)
 

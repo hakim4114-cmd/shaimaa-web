@@ -5,6 +5,8 @@ import type { AppErrorCode } from "@/lib/data/errors";
 import { mapDatabaseError } from "@/lib/data/errors";
 import type { requireOrganization } from "@/lib/data/context";
 import { getOrder, type OrderDetail } from "@/lib/data/orders";
+import { reportSystemEvent } from "@/lib/data/system-events";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getOzonProvider, getSenditProvider, type OzonProvider, type SenditProvider } from "@/lib/data/shipping";
 import type { Json } from "@/lib/supabase/database.types";
 import { SenditError, createDelivery, deleteDelivery, searchDistricts, type SenditKeys } from "./sendit";
@@ -19,6 +21,31 @@ export type District = { id: string; name: string; feeCents: number };
 export type ShipOutcome = { code?: string; error?: AppErrorCode; detail?: string };
 
 /**
+ * True while a parcel for this order may exist at Sendit without us knowing its code. The owner looks there,
+ * then marks the problem as handled, which allows sending again.
+ */
+async function parcelInDoubt(organizationId: string, orderId: string): Promise<boolean> {
+  const admin = createSupabaseAdminClient();
+  if (!admin) return false;
+  const { data, error } = await admin
+    .from("system_events")
+    .select("id")
+    .eq("organization_id", organizationId)
+    .eq("order_id", orderId)
+    .eq("source", "sendit_api")
+    .eq("details->>explain", "parcel_unsure")
+    .is("resolved_at", null)
+    .limit(1);
+  // Not knowing is a doubt too: a second parcel costs more than a wait.
+  return !!error || (data ?? []).length > 0;
+}
+
+async function reportDoubt(organizationId: string, order: OrderDetail, code = "") {
+  const admin = createSupabaseAdminClient();
+  if (admin) await reportSystemEvent(admin, organizationId, "sendit_api", `A parcel ${code ? `${code} ` : ""}may exist at Sendit for ${order.orderNumber}`, { explain: "parcel_unsure" }, order.id);
+}
+
+/**
  * Creates the Sendit parcel for a confirmed order and registers it. Shared by
  * the manual "Ship with Sendit" button and automatic sending on confirmation.
  * The district chosen is remembered for the order's city.
@@ -27,6 +54,8 @@ export async function shipOrder(ctx: Ctx, provider: SenditProvider, keys: Sendit
   const { supabase, organizationId } = ctx;
   if (!order.contact) return { error: "NOT_FOUND" };
   if (!["confirmed", "preparing", "ready_to_ship"].includes(order.status)) return { error: "ORDER_NOT_SHIPPABLE" };
+
+  if (await parcelInDoubt(organizationId, order.id)) return { error: "SENDIT_PARCEL_UNSURE" };
 
   // Exchange replacement: tell Sendit which parcel to bring back.
   const { data: link } = await supabase.from("orders").select("exchange_of_order_id").eq("id", order.id).maybeSingle();
@@ -61,6 +90,7 @@ export async function shipOrder(ctx: Ctx, provider: SenditProvider, keys: Sendit
   try {
     parcel = await createDelivery(keys, payload);
   } catch (error) {
+    if (error instanceof SenditError && error.code === "SENDIT_PARCEL_UNSURE") await reportDoubt(organizationId, order);
     return error instanceof SenditError ? { error: error.code, detail: error.detail } : { error: "UNKNOWN" };
   }
 
@@ -73,7 +103,12 @@ export async function shipOrder(ctx: Ctx, provider: SenditProvider, keys: Sendit
   });
   if (error) {
     // Do not leave a parcel at Sendit that the app does not know about.
-    await deleteDelivery(keys, parcel.code).catch(() => undefined);
+    try {
+      await deleteDelivery(keys, parcel.code);
+    } catch {
+      await reportDoubt(organizationId, order, parcel.code);
+      return { error: "SENDIT_PARCEL_UNSURE", detail: parcel.code };
+    }
     return { error: mapDatabaseError(error) };
   }
 

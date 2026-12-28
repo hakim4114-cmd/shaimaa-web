@@ -22,6 +22,14 @@ export function trackingTemplate(status: TrackedStatus): WhatsappTemplate {
   return "shipped";
 }
 
+const daysWithoutNews = 4;
+
+/** An open parcel with no change for 4 days: stopped, lost, or never picked up. Not one put off to a later day. */
+export function isStuck(parcel: { carrier_updated_at: string | null; created_at: string; deliver_by: string | null }, today: string, now = Date.now()): boolean {
+  if (parcel.deliver_by && parcel.deliver_by >= today) return false;
+  return daysSince(parcel.carrier_updated_at ?? parcel.created_at, now) >= daysWithoutNews;
+}
+
 /** Whole days since a moment (0 on the same day). */
 export function daysSince(since: string, now = Date.now()): number {
   return Math.max(0, Math.floor((now - Date.parse(since)) / 86400000));

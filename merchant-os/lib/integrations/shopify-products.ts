@@ -7,7 +7,7 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { accepted, graphql, type ShopifyApp } from "./shopify-api";
 import { createInputs, goneRows, holdsSku, matchVariants, newProductInput, sentRows, skuQuery, updateInputs, CatalogMismatch, type CatalogProduct, type ShopifyProduct } from "./shopify-catalog";
 import { numberedHandle, readableHandle } from "./shopify-handle";
-import { cancelInShopify, loadShopifyApp } from "./shopify-push";
+import { cancelInShopify, cancelledInShopify, loadShopifyApp } from "./shopify-push";
 
 // Products, prices and stock: Merchant OS → Shopify. The database says what
 // differs from what Shopify was last told; each product is sent on its own.
@@ -170,7 +170,7 @@ export async function syncProducts(admin: Admin, app: ShopifyApp, organizationId
   return { sent, failed: failed.length };
 }
 
-/** After the answer is sent: brings the business's Shopify stores up to date: orders cancelled here, then products, prices and stock. Call it wherever products, prices, stock or open orders change. */
+/** After the answer is sent: brings the business's Shopify stores up to date: orders cancelled on either side, then products, prices and stock. Call it wherever products, prices, stock or open orders change. */
 export function syncProductsSoon(organizationId: string) {
   after(async () => {
     try {
@@ -180,6 +180,8 @@ export function syncProductsSoon(organizationId: string) {
       for (const store of stores ?? []) {
         const app = await loadShopifyApp(admin, store.id);
         if (!app) continue;
+        // First: the pieces of an order cancelled there are in the stock sent next.
+        await cancelledInShopify(admin, app, organizationId, store.id);
         // Together: a slow cancellation must not hold back the stock.
         await Promise.all([cancelInShopify(admin, app, organizationId, store.id), app.sendsStock ? syncProducts(admin, app, organizationId, store.id) : null]);
       }
