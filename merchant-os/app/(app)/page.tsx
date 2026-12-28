@@ -2,6 +2,7 @@ import { ArrowRight, CalendarClock, CircleCheck, CircleDashed, Database, Package
 import { RangeTabs } from "@/components/money/range-tabs";
 import { Metric } from "@/components/ui/metric";
 import { requireOrganization } from "@/lib/data/context";
+import { syncProductsSoon } from "@/lib/integrations/shopify-products";
 import { getReport, getTodayCounts } from "@/lib/data/money";
 import { formatMoney } from "@/lib/money";
 import { parsePreset, resolveRange } from "@/lib/ranges";
@@ -45,6 +46,8 @@ export default async function CommandCenterPage({ searchParams }: { searchParams
     ];
     const setupDone = readySteps.every((step) => step.done);
     const ctx = await requireOrganization();
+    // Holds end with time, not with an action: opening this page tells Shopify about pieces that are free again.
+    syncProductsSoon(ctx.organizationId);
     const preset = parsePreset((await searchParams).range, "7d");
     const { from, to } = resolveRange(preset);
     const [today, report] = await Promise.all([

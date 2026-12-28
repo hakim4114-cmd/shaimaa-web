@@ -42,7 +42,7 @@ describe("parseFormOrder", () => {
     expect(parseFormOrder({ ...form, name: "", phone: "123", city: "", address: "" })).toEqual({ error: "fields", fields: ["name", "phone", "city", "address"] });
   });
   it("refuses robots and malformed calls", () => {
-    for (const bad of [null, [], { ...form, website: "http://spam" }, { ...form, key: "x" }, { ...form, variant: "1; drop" }, { ...form, quantity: 0 }, { ...form, quantity: 500 }]) {
+    for (const bad of [null, [], { ...form, website: "http://spam" }, { ...form, key: "x" }, { ...form, variant: "1; drop" }, { ...form, quantity: 0 }, { ...form, quantity: 4 }, { ...form, quantity: 500 }]) {
       expect(parseFormOrder(bad)).toEqual({ error: "invalid" });
     }
   });
@@ -79,6 +79,10 @@ describe("the order", () => {
     const { order } = orderCreateVariables(stored, "MO-000006", true);
     // No price here: Shopify applies the variant's own.
     expect(order.lineItems).toEqual([{ variantId: "gid://shopify/ProductVariant/51888327459073", quantity: 2 }]);
+  });
+  it("takes three pieces at most", () => {
+    expect(parseFormOrder({ ...form, quantity: 3 })).toHaveProperty("order.quantity", 3);
+    expect(parseFormOrder({ ...form, quantity: 4 })).toEqual({ error: "invalid" });
   });
   it("carries nothing about the connection: Shopify's servers sit between us and every shopper", () => {
     const sent = parseFormOrder(form);

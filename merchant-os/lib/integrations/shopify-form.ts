@@ -10,6 +10,8 @@ export const refAttribute = "merchant_os_ref";
 export const refPattern = /^form:[A-Za-z0-9-]{16,64}$/;
 
 const maxAgeSeconds = 300;
+/** Pieces in one order. A larger order goes through WhatsApp; the product page stops at the same number. */
+const maxQuantity = 3;
 
 /** Shopify's rule: "key=value" pairs without `signature`, repeated values joined by ",", sorted, no separator, HMAC-SHA256 hex. */
 export function verifyProxySignature(params: URLSearchParams, secret: string, nowSeconds = Date.now() / 1000): boolean {
@@ -40,7 +42,7 @@ export function parseFormOrder(input: unknown): { order: FormOrder } | { error: 
   const ref = `form:${text(body.key, 80)}`;
   const variantId = String(body.variant ?? "");
   const quantity = Number(body.quantity);
-  if (body.website || !refPattern.test(ref) || !/^\d{1,20}$/.test(variantId) || !Number.isInteger(quantity) || quantity < 1 || quantity > 20) return { error: "invalid" };
+  if (body.website || !refPattern.test(ref) || !/^\d{1,20}$/.test(variantId) || !Number.isInteger(quantity) || quantity < 1 || quantity > maxQuantity) return { error: "invalid" };
   const name = text(body.name, 160);
   const phone = normalizeMoroccanPhone(latinDigits(text(body.phone, 40)));
   const city = text(body.city, 80);
