@@ -58,7 +58,7 @@ export function parseFormOrder(input: unknown): { order: FormOrder } | { error: 
 export type ShopifyVariant = { sku: string; title: string; priceCents: number; available: boolean };
 
 /** The order as ingest expects it. Without Shopify's answer there is no price: the database uses the catalogue price of the SKU. */
-export function toStoreOrder(form: FormOrder, variant: ShopifyVariant | null, client: string) {
+export function toStoreOrder(form: FormOrder, variant: ShopifyVariant | null) {
   return {
     external_id: form.ref,
     number: "",
@@ -77,14 +77,8 @@ export function toStoreOrder(form: FormOrder, variant: ShopifyVariant | null, cl
     // The page shows one price with delivery inside; nothing may be added after the shopper agreed to it.
     shipping_cents: 0,
     discount_cents: 0,
-    note: "",
-    client
+    note: ""
   };
-}
-
-/** Counts orders per connection without keeping the IP address. */
-export function clientHash(ip: string, secret: string): string {
-  return ip ? createHash("sha256").update(`${secret}:${ip}`).digest("hex").slice(0, 24) : "";
 }
 
 /** Short tag used to find an order again before sending it a second time. */

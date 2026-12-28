@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { clientHash, orderCreateVariables, parseFormOrder, refTag, toStoreOrder, verifyProxySignature } from "@/lib/integrations/shopify-form";
+import { orderCreateVariables, parseFormOrder, refTag, toStoreOrder, verifyProxySignature } from "@/lib/integrations/shopify-form";
 import { parseStoreDelivery } from "@/lib/integrations/stores";
 
 const secret = "client_secret_0123456789";
@@ -53,15 +53,15 @@ describe("the order", () => {
   if ("error" in parsed) throw new Error("fixture");
   const variant = { sku: "TST-WAL-BRN", title: "محفظة بني", priceCents: 10000, available: true };
   it("uses Shopify's price and SKU, not the browser's", () => {
-    const order = toStoreOrder(parsed.order, variant, "c");
+    const order = toStoreOrder(parsed.order, variant);
     expect(order.items[0]).toEqual({ sku: "TST-WAL-BRN", title: "محفظة بني", quantity: 2, unit_price_cents: 10000, variant_id: form.variant });
     expect(order.shipping_cents).toBe(0);
   });
   it("sends no price when Shopify did not answer", () => {
-    expect(toStoreOrder(parsed.order, null, "c").items[0]).not.toHaveProperty("unit_price_cents");
+    expect(toStoreOrder(parsed.order, null).items[0]).not.toHaveProperty("unit_price_cents");
   });
   it("becomes an unpaid Shopify order that carries its reference", () => {
-    const { order, options } = orderCreateVariables(toStoreOrder(parsed.order, variant, "c"), "MO-000003");
+    const { order, options } = orderCreateVariables(toStoreOrder(parsed.order, variant), "MO-000003");
     expect(order).toMatchObject({ financialStatus: "PENDING", phone: "+212611223344", note: "Merchant OS MO-000003", shippingAddress: { firstName: "سلمى", lastName: "بناني", countryCode: "MA" } });
     expect(order.tags).toContain(refTag(`form:${form.key}`));
     expect(options.sendReceipt).toBe(false);
@@ -74,14 +74,15 @@ describe("the order", () => {
   it("carries two black pieces whole, from the form to Shopify", () => {
     const sent = parseFormOrder({ ...form, variant: "51888327459073", sku: "TST-WAL-BLK", title: "محفظة - أسود", quantity: 2 });
     if ("error" in sent) throw new Error("refused");
-    const stored = toStoreOrder(sent.order, { sku: "TST-WAL-BLK", title: "محفظة - أسود", priceCents: 20000, available: true }, "c");
+    const stored = toStoreOrder(sent.order, { sku: "TST-WAL-BLK", title: "محفظة - أسود", priceCents: 20000, available: true });
     expect(stored.items).toEqual([{ sku: "TST-WAL-BLK", title: "محفظة - أسود", quantity: 2, unit_price_cents: 20000, variant_id: "51888327459073" }]);
     const { order } = orderCreateVariables(stored, "MO-000006", true);
     // No price here: Shopify applies the variant's own.
     expect(order.lineItems).toEqual([{ variantId: "gid://shopify/ProductVariant/51888327459073", quantity: 2 }]);
   });
-  it("does not keep the IP address", () => {
-    expect(clientHash("105.1.2.3", secret)).toMatch(/^[0-9a-f]{24}$/);
-    expect(clientHash("", secret)).toBe("");
+  it("carries nothing about the connection: Shopify's servers sit between us and every shopper", () => {
+    const sent = parseFormOrder(form);
+    if (!("order" in sent)) throw new Error("refused");
+    expect(Object.keys(toStoreOrder(sent.order, null))).not.toContain("client");
   });
 });

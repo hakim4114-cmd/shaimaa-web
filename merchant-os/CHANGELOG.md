@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.28.2 — Order form: names, duplicates and the connection limit
+
+### Fixed
+- The parcel carries the name typed on the order. Before, a phone number already known put its older name on the parcel (migration `20261228000600_form_name_duplicate`; to go back: `supabase/rollback/`).
+- Two open orders of the last 24 hours with the same phone and the same item: the second one says so in its internal note, with the number of the first. Both are kept.
+- The limit of 20 orders an hour per connection is gone: forms arrive through Shopify's servers, so it could count all shoppers as one and refuse real orders. The limit of 3 per phone number stays.
+
 ## 1.28.1 — Readable product addresses in Shopify (2026-12-28)
 
 ### Changed
